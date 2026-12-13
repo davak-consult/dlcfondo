@@ -207,6 +207,15 @@
     <div class="profile-section help-list"><h3>Adding members</h3><p>Use <strong>Add a member</strong>. The form has four short steps (personal, campus, fellowship, family) and a final review. Fields marked <strong>*</strong> are required.</p><h3>Finding members</h3><p>Open <strong>Members</strong>, then search by name, course or phone. Press <kbd>⌘ K</kbd> (or Ctrl K) to jump to search.</p><h3>Viewing, editing and removing</h3><p>Click a member to open their profile. Use <strong>Edit details</strong> to update the record or <strong>Remove</strong> to delete it. If someone else saved changes while you were editing, you’ll be asked to reload first.</p><h3>Reports</h3><p>On <strong>Reports</strong>, download the member directory or the monthly overview as CSV files.</p><h3>Accounts and access</h3><p>Your role decides which centres and members you see, what you can do, and which member details are shown to you. Administrators manage accounts on <strong>Users</strong> and can reset forgotten passwords; the super admin defines roles on <strong>Roles &amp; access</strong>. You’re signed out after 30 minutes without activity.</p><h3>Audit log</h3><p>Every sign-in, view, change, export and denied access attempt is recorded. Administrators can review it on <strong>Audit log</strong> and use <strong>Verify integrity</strong> to confirm nothing has been altered.</p></div>
   </section></div>
 
+  <!-- Confirmations: every "are you sure?" goes through ask() in app.js -->
+  <div class="ask-backdrop" id="askBackdrop" hidden><form class="ask" id="askForm" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askText" novalidate>
+    <div class="ask-icon" id="askIcon" aria-hidden="true"></div>
+    <h2 class="ask-title" id="askTitle">Are you sure?</h2>
+    <p class="ask-text" id="askText"></p>
+    <div class="ask-subject" id="askSubject" hidden></div>
+    <label class="ask-field" id="askField" hidden><span id="askFieldLabel">Reason</span><textarea id="askInput" rows="3" maxlength="500"></textarea><small id="askFieldHelp"></small></label>
+    <div class="ask-actions"><button type="button" class="ask-button ask-cancel" id="askCancel">Cancel</button><button type="submit" class="ask-button ask-confirm" id="askConfirm">Confirm</button></div>
+  </form></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="./member-schema.js" defer></script>
   <script src="./roles.js" defer></script>

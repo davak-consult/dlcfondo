@@ -317,7 +317,7 @@ const openMember = guard(async (id) => {
 });
 const removeMember = guard(async () => {
   const member = state.openMember; if (!member) return;
-  if (!confirm(`Remove ${member.name}? They will no longer appear in the directory. The removal is recorded in the audit log.`)) return;
+  if (!await ask({title: "Remove this member?", text: "They will no longer appear in the directory. The removal is recorded in the audit log.", subject: {name: member.name, detail: member.centre}, confirm: "Remove member", tone: "danger"})) return;
   await api(`/api/members/${member.id}`, {method: "DELETE"});
   closeModals(true);
   toast(`${member.name} was removed.`);
@@ -578,9 +578,10 @@ const registrationAction = guard(async (event) => {
   const action = button.dataset.registrationAction;
   if (action === "view") return openMember(member.id);
   let body;
-  if (action === "approve" && !confirm(`Approve ${member.name} as a member of ${member.centre}?`)) return;
+  const who = {name: member.name, detail: [member.centre, member.course || member.role].filter(Boolean).join(" · ")};
+  if (action === "approve" && !await ask({title: "Approve this registration?", text: `${member.name} will become a member of ${member.centre} and appear in the directory.`, subject: who, confirm: "Approve", tone: "success"})) return;
   if (action === "reject") {
-    const reason = prompt(`Reject the registration of ${member.name}? It will be removed from this list. You can add a reason for the audit log (optional):`, "");
+    const reason = await ask({title: "Reject this registration?", text: "It will be removed from this list.", subject: who, confirm: "Reject", tone: "danger", icon: "warning", input: {label: "Reason (optional)", help: "Kept in the audit log, not sent to the person.", placeholder: "e.g. Registered twice"}});
     if (reason === null) return;
     body = {reason};
   }
@@ -591,7 +592,7 @@ const registrationAction = guard(async (event) => {
 $("#registrationRows").addEventListener("click", registrationAction);
 $("#copyRegisterLink").addEventListener("click", async () => {
   const link = `${window.location.origin}/register`;
-  try { await navigator.clipboard.writeText(link); toast(`Copied ${link}`); } catch { prompt("Copy this link:", link); }
+  try { await navigator.clipboard.writeText(link); toast(`Copied ${link}`); } catch { await ask({title: "Copy the registration link", text: "Select the link below and copy it.", confirm: "Done", cancel: "Close", icon: "question", input: {label: "Registration link", value: link}}); }
 });
 
 // ---- Fellowship centres ---------------------------------------------------------------------
@@ -661,7 +662,7 @@ const centreAction = guard(async (event) => {
   const button = event.target.closest("[data-centre-action]"); if (!button) return;
   const centre = state.centres.find((c) => c.id === Number(button.dataset.id));
   if (button.dataset.centreAction === "rename") return openCentreForm({centre});
-  if (!confirm(`Remove ${centre.name} from ${centre.institution}? This is only possible if no members or users have ever been assigned to it.`)) return;
+  if (!await ask({title: `Remove ${centre.name}?`, text: `It will be removed from ${centre.institution}. This is only possible if no members or users have ever been assigned to it.`, confirm: "Remove centre", tone: "danger"})) return;
   try { await api(`/api/centres/${centre.id}`, {method: "DELETE"}); }
   catch (error) { if (error.status === 409) return toast(error.message); throw error; }
   await Promise.all([loadCentres(), loadStats()]);
@@ -758,12 +759,12 @@ const userAction = guard(async (event) => {
   const action = button.dataset.userAction;
   if (action === "edit") return openUserForm(user);
   if (action === "reset") {
-    if (!confirm(`Reset the password for ${user.fullName}? They’ll be signed out everywhere and must use the new temporary password.`)) return;
+    if (!await ask({title: "Reset this password?", text: "They’ll be signed out everywhere and must sign in with a new temporary password.", subject: {name: user.fullName, detail: user.email}, confirm: "Reset password", icon: "key"})) return;
     const result = await api(`/api/users/${user.id}/reset-password`, {method: "POST"});
     await loadUsers();
     return showTempPassword(result.user, result.temporaryPassword, "Password reset");
   }
-  if (action === "deactivate" && !confirm(`Deactivate ${user.fullName}? They’ll be signed out immediately and won’t be able to sign in.`)) return;
+  if (action === "deactivate" && !await ask({title: "Deactivate this account?", text: "They’ll be signed out immediately and won’t be able to sign in until the account is reactivated.", subject: {name: user.fullName, detail: user.email}, confirm: "Deactivate", tone: "danger", icon: "warning"})) return;
   const body = action === "unlock" ? {unlock: true} : {isActive: action === "activate"};
   const result = await api(`/api/users/${user.id}`, {method: "PATCH", body});
   await loadUsers();
@@ -837,7 +838,7 @@ const saveRole = guard(async (event) => {
 });
 const deleteRole = guard(async () => {
   const role = editingRole; if (!role) return;
-  if (!confirm(`Remove the role ${role.label}? This is only possible if no account has it.`)) return;
+  if (!await ask({title: `Remove the role “${role.label}”?`, text: "This is only possible if no account has ever been given it.", confirm: "Remove role", tone: "danger"})) return;
   try { await api(`/api/roles/${role.code}`, {method: "DELETE"}); }
   catch (error) { $("#roleFormError").textContent = error.message; $("#roleFormError").hidden = false; return; }
   closeModals(true);
@@ -903,8 +904,60 @@ const verifyAudit = guard(async () => {
 });
 
 // ---- Modals, menus, misc ------------------------------------------------------------------
+// A styled "are you sure?" dialog in place of the browser's confirm() and prompt(). Resolves to true or
+// false, or with input: the text typed (null if cancelled). tone: "primary", "danger" or "success".
+const ASK_ICONS = {
+  danger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
+  warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
+  success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14 9l2 2"/></svg>',
+  question: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>'
+};
+let askDone = null;
+function ask({title, text = "", confirm = "Confirm", cancel = "Cancel", tone = "primary", icon, subject = null, input = null}) {
+  if (askDone) askDone(input ? null : false);
+  const form = $("#askForm"), returnTo = document.activeElement;
+  form.dataset.tone = tone;
+  $("#askIcon").innerHTML = ASK_ICONS[icon || (tone === "danger" ? "danger" : tone === "success" ? "success" : "question")];
+  $("#askTitle").textContent = title;
+  $("#askText").textContent = text; $("#askText").hidden = !text;
+  $("#askSubject").hidden = !subject;
+  if (subject) $("#askSubject").innerHTML = `<div class="avatar ${toneFor(subject.name.length)}">${esc(subject.name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase())}</div><div><strong>${esc(subject.name)}</strong>${subject.detail ? `<span>${esc(subject.detail)}</span>` : ""}</div>`;
+  $("#askField").hidden = !input;
+  $("#askInput").value = input?.value || "";
+  if (input) { $("#askFieldLabel").textContent = input.label; $("#askFieldHelp").textContent = input.help || ""; $("#askInput").placeholder = input.placeholder || ""; }
+  $("#askConfirm").textContent = confirm; $("#askCancel").textContent = cancel;
+  $("#askBackdrop").hidden = false;
+  (input ? $("#askInput") : tone === "danger" ? $("#askCancel") : $("#askConfirm")).focus();
+  return new Promise((resolve) => {
+    askDone = (answer) => {
+      askDone = null;
+      $("#askBackdrop").hidden = true;
+      returnTo?.focus?.();
+      resolve(answer);
+    };
+  });
+}
+const answerAsk = (yes) => askDone?.(yes ? ($("#askField").hidden ? true : $("#askInput").value.trim()) : ($("#askField").hidden ? false : null));
+$("#askForm").addEventListener("submit", (event) => { event.preventDefault(); answerAsk(true); });
+$("#askCancel").addEventListener("click", () => answerAsk(false));
+$("#askBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) answerAsk(false); });
+$("#askBackdrop").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); answerAsk(false); }
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); answerAsk(true); }
+  if (event.key === "Tab") { // keep focus inside the dialog
+    const items = [...$("#askForm").querySelectorAll("button, textarea")].filter((n) => !n.closest("[hidden]"));
+    const i = items.indexOf(document.activeElement), next = event.shiftKey ? i - 1 : i + 1;
+    if (next < 0 || next >= items.length) { event.preventDefault(); items[(next + items.length) % items.length].focus(); }
+  }
+});
+
 function closeModals(force = false) {
-  if (!force && !$("#formBackdrop").hidden && wiz.dirty && !confirm(wiz.mode === "edit" ? "Discard your changes to this member?" : "Discard this new member? The details you entered will be lost.")) return false;
+  if (!force && !$("#formBackdrop").hidden && wiz.dirty) {
+    ask({title: wiz.mode === "edit" ? "Discard your changes?" : "Discard this new member?", text: wiz.mode === "edit" ? "The changes you made to this member won’t be saved." : "The details you entered will be lost.", confirm: "Discard", cancel: "Keep editing", tone: "danger", icon: "warning"})
+      .then((yes) => { if (yes) closeModals(true); });
+    return false;
+  }
   $$(".modal-backdrop").forEach((node) => { node.hidden = true; });
   if (force || $("#modalBackdrop").hidden) state.openMember = null;
   return true;
@@ -1017,6 +1070,7 @@ document.addEventListener("keydown", (event) => {
   const searchFor = {"Members": "#searchBox", "Registrations": "#registrationSearch", "Users": "#userSearch", "Audit log": "#auditSearch"}[state.view];
   if (event.key === "/" && !typing && searchFor && $(".modal-backdrop:not([hidden])") === null) { event.preventDefault(); $(searchFor).focus(); return; }
   if (event.key === "Escape" && event.target.matches?.(".search-field input") && event.target.value) { event.preventDefault(); event.target.value = ""; event.target.dispatchEvent(new Event("input", {bubbles: true})); return; }
+  if (!$("#askBackdrop").hidden) return; // the dialog handles its own keys
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); if (!closeModals()) return; showView("Members").then(() => $("#searchBox").focus()); }
   if (event.key === "Escape") { closeModals(); closeMenu(); }
 });
