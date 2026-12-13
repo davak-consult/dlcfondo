@@ -75,7 +75,7 @@ router.get("/", async (req, res) => {
   const total = count.total;
   const ctx = audit.contextFrom(req);
   if (q && offset === 0) await audit.log(ctx, "directory.search", { details: { query: q, results: total } });
-  if (centreId && roleOf(req.user).regional && offset === 0 && req.query.logFilter === "1") await audit.log(ctx, "directory.filter", { details: { centre: list.find((c) => c.id === centreId)?.name || `centre ${centreId}` } });
+  if (centreId && offset === 0 && req.query.logFilter === "1") await audit.log(ctx, "directory.filter", { details: { centre: list.find((c) => c.id === centreId)?.name || `centre ${centreId}` } });
   res.json({ items: rows.map((row) => redactMember(req.user, fromRow(row, list))), total });
 });
 

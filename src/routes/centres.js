@@ -34,7 +34,7 @@ router.get("/", async (req, res) => {
   const [list, insts, { rows: memberCounts }, { rows: pastorCounts }] = await Promise.all([
     centres(), institutionList(),
     query("SELECT centre_id, count(*) AS n FROM members WHERE deleted_at IS NULL GROUP BY centre_id"),
-    query("SELECT centre_id, count(*) AS n FROM users WHERE role = 'campus_pastor' AND is_active GROUP BY centre_id")
+    query("SELECT uc.centre_id, count(*) AS n FROM user_centres uc JOIN users u ON u.id = uc.user_id WHERE u.role = 'campus_pastor' AND u.is_active GROUP BY uc.centre_id")
   ]);
   const count = (rows, id) => rows.find((r) => r.centre_id === id)?.n || 0;
   res.json({
@@ -89,7 +89,7 @@ router.delete("/:id", async (req, res) => {
   if (!centre) return res.status(404).json({ error: "Centre not found." });
   const result = await tx(async (client) => {
     const { rows: [{ members }] } = await client.query("SELECT count(*) AS members FROM members WHERE centre_id = $1", [centre.id]);
-    const { rows: [{ users }] } = await client.query("SELECT count(*) AS users FROM users WHERE centre_id = $1", [centre.id]);
+    const { rows: [{ users }] } = await client.query("SELECT count(*) AS users FROM user_centres WHERE centre_id = $1", [centre.id]);
     if (members || users) return { blocked: true, members, users };
     await client.query("DELETE FROM centres WHERE id = $1", [centre.id]);
     await audit.record(client, audit.contextFrom(req), "centre.delete", { target: target(centre), details: { institution: centre.institution } });

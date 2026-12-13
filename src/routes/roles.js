@@ -50,7 +50,7 @@ router.post("/", async (req, res) => {
     await client.query("INSERT INTO roles (code, label, permissions, hidden_fields) VALUES ($1, $2, '[]', '[]')", [code, data.label]);
     await save(client, code, data);
     await audit.record(client, audit.contextFrom(req), "role.create", { target: target({ code, label: data.label }), details: {
-      scope: data.regional ? "Every centre" : "One centre", members: data.femaleOnly ? "Female members only" : "All members",
+      scope: data.regional ? "Every centre" : "Selected centres", members: data.femaleOnly ? "Female members only" : "All members",
       permissions: data.permissions.map(permissionLabel), hidden: data.hiddenFields.map(fieldLabel)
     } });
   });
@@ -66,14 +66,14 @@ router.patch("/:code", async (req, res) => {
   if (Object.keys(errors).length) return res.status(400).json({ error: "Some details need attention.", errors });
   const result = await tx(async (client) => {
     if (!data.regional && before.regional) {
-      const { rows: [{ n }] } = await client.query("SELECT count(*) AS n FROM users WHERE role = $1 AND centre_id IS NULL", [before.code]);
-      if (n) { res.status(409).json({ error: `${n} account${n === 1 ? " with this role has" : "s with this role have"} no fellowship centre. Give ${n === 1 ? "it" : "them"} a centre under Users before limiting this role to one centre.` }); return null; }
+      const { rows: [{ n }] } = await client.query("SELECT count(*) AS n FROM users u WHERE u.role = $1 AND NOT EXISTS (SELECT 1 FROM user_centres uc WHERE uc.user_id = u.id)", [before.code]);
+      if (n) { res.status(409).json({ error: `${n} account${n === 1 ? " with this role has" : "s with this role have"} no fellowship centre. Give ${n === 1 ? "it" : "them"} centres under Users before limiting this role to selected centres.` }); return null; }
     }
     await save(client, before.code, data);
     const list = (items, label) => items.join(", ") || `No ${label}`;
     const changes = [
       ["Name", before.label, data.label], ["Description", before.description, data.description],
-      ["Centres", before.regional ? "Every centre" : "One centre", data.regional ? "Every centre" : "One centre"],
+      ["Centres", before.regional ? "Every centre" : "Selected centres", data.regional ? "Every centre" : "Selected centres"],
       ["Members", before.femaleOnly ? "Female members only" : "All members", data.femaleOnly ? "Female members only" : "All members"],
       ["Permissions", list(before.permissions.map(permissionLabel), "permissions"), list(data.permissions.map(permissionLabel), "permissions")],
       ["Hidden details", list(before.hiddenFields.map(fieldLabel), "hidden details"), list(data.hiddenFields.map(fieldLabel), "hidden details")]

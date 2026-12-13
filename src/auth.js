@@ -60,12 +60,16 @@ async function destroySession(req, res) {
 function toUser(row) {
   return {
     id: row.id, email: row.email, fullName: row.full_name, role: row.role,
-    centreId: row.centre_id, centreName: row.centre_name || null,
+    // The centres the account looks after (none when its role covers every centre), and their names for display.
+    centreIds: String(row.centre_ids || "").split(",").filter(Boolean).map(Number),
+    centreName: row.centre_names || null,
     mustChangePassword: !!row.must_change_password,
     access: toAccess(row, "role_")
   };
 }
-const USER_SELECT = `SELECT u.*, c.name AS centre_name, ${ROLE_COLUMNS} FROM users u JOIN roles r ON r.code = u.role LEFT JOIN centres c ON c.id = u.centre_id`;
+const CENTRE_COLUMNS = `(SELECT GROUP_CONCAT(uc.centre_id ORDER BY uc.centre_id) FROM user_centres uc WHERE uc.user_id = u.id) AS centre_ids,
+  (SELECT GROUP_CONCAT(c.name ORDER BY c.name SEPARATOR ', ') FROM user_centres uc JOIN centres c ON c.id = uc.centre_id WHERE uc.user_id = u.id) AS centre_names`;
+const USER_SELECT = `SELECT u.*, ${CENTRE_COLUMNS}, ${ROLE_COLUMNS} FROM users u JOIN roles r ON r.code = u.role`;
 
 // Loads req.user from the session cookie; expired or idle sessions are removed.
 async function loadSession(req, res, next) {
@@ -74,8 +78,8 @@ async function loadSession(req, res, next) {
   if (!token) return next();
   const tokenHash = sha256(token);
   const { rows: [row] } = await query(
-    `SELECT s.token_hash, s.expires_at, s.last_seen_at, u.*, c.name AS centre_name, ${ROLE_COLUMNS}
-       FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.code = u.role LEFT JOIN centres c ON c.id = u.centre_id
+    `SELECT s.token_hash, s.expires_at, s.last_seen_at, u.*, ${CENTRE_COLUMNS}, ${ROLE_COLUMNS}
+       FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.code = u.role
       WHERE s.token_hash = $1`, [tokenHash]);
   const idleLimit = Date.now() - config.sessionIdleMinutes * 60000;
   if (!row || !row.is_active || row.expires_at < new Date() || row.last_seen_at.getTime() < idleLimit) {

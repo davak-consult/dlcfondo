@@ -196,7 +196,7 @@ describe("campus pastor scope", () => {
 describe("user management", () => {
   let pastorId, tempPassword;
   test("admin creates a campus pastor with a one-time password", async () => {
-    const res = await admin.post("/api/users").send({ email: "wesley@dlcf.test", fullName: "Wesley Pastor", role: "campus_pastor", centreId: 3 });
+    const res = await admin.post("/api/users").send({ email: "wesley@dlcf.test", fullName: "Wesley Pastor", role: "campus_pastor", centreIds: [3] });
     assert.equal(res.status, 201);
     assert.match(res.body.temporaryPassword, /^\w{4}-\w{5}-\w{5}$/);
     pastorId = res.body.user.id; tempPassword = res.body.temporaryPassword;
@@ -390,11 +390,11 @@ describe("sisters' coordinators", () => {
   let centreSister, regionalSister, brotherId, sisterId, otherSisterId;
   const adeyemi = { institution: "Adeyemi Federal University of Education", centre: "Adeyemi Centre" };
   before(async () => {
-    const created = await admin.post("/api/users").send({ fullName: "Adeyemi Sisters", email: "sisters-adeyemi@dlcf.test", role: "centre_sister", centreId: 1 });
+    const created = await admin.post("/api/users").send({ fullName: "Adeyemi Sisters", email: "sisters-adeyemi@dlcf.test", role: "centre_sister", centreIds: [1] });
     assert.equal(created.status, 201, JSON.stringify(created.body));
-    assert.equal((await admin.post("/api/users").send({ fullName: "No Centre", email: "nocentre@dlcf.test", role: "centre_sister" })).body.errors.centreId, "Choose the fellowship centre this person looks after.");
-    const regional = await admin.post("/api/users").send({ fullName: "Region Sisters", email: "sisters-region@dlcf.test", role: "regional_sister", centreId: 2 });
-    assert.equal(regional.body.user.centreId, null);
+    assert.equal((await admin.post("/api/users").send({ fullName: "No Centre", email: "nocentre@dlcf.test", role: "centre_sister" })).body.errors.centreIds, "Choose at least one fellowship centre this person looks after.");
+    const regional = await admin.post("/api/users").send({ fullName: "Region Sisters", email: "sisters-region@dlcf.test", role: "regional_sister", centreIds: [2] });
+    assert.deepEqual(regional.body.user.centreIds, [], "a role covering every centre keeps no centre list");
     await h.pool.query("UPDATE users SET must_change_password = FALSE, password_hash = $1 WHERE email IN ('sisters-adeyemi@dlcf.test', 'sisters-region@dlcf.test')", [(await h.pool.query("SELECT password_hash FROM users WHERE email = 'admin@dlcf.test'")).rows[0].password_hash]);
     centreSister = await h.signedIn("sisters-adeyemi@dlcf.test");
     regionalSister = await h.signedIn("sisters-region@dlcf.test");
@@ -634,7 +634,7 @@ describe("roles and access", () => {
     assert.equal(superAccount.canManage, false);
     assert.equal((await admin.patch(`/api/users/${superAccount.id}`).send({ isActive: false })).status, 403);
     assert.equal((await admin.post(`/api/users/${superAccount.id}/reset-password`)).status, 403);
-    assert.equal((await admin.post("/api/users").send({ email: "fa2@dlcf.test", fullName: "Second Admin", role: roleCode, centreId: 1 })).status, 201);
+    assert.equal((await admin.post("/api/users").send({ email: "fa2@dlcf.test", fullName: "Second Admin", role: roleCode, centreIds: [1] })).status, 201);
   });
 
   test("there is always an active super admin, and roles in use can't be removed", async () => {
@@ -646,7 +646,31 @@ describe("roles and access", () => {
     assert.equal((await superAdmin.delete(`/api/roles/${spare.body.role.code}`)).status, 204);
   });
 
-  test("a role limited to one centre can't be given to accounts without one", async () => {
+  test("an account can look after several chosen centres, and only those", async () => {
+    const role = (await superAdmin.post("/api/roles").send({ label: "General Coordinator", regional: false, permissions: ["members.add", "members.edit"] })).body.role;
+    const created = await superAdmin.post("/api/users").send({ email: "gc@dlcf.test", fullName: "General Coordinator", role: role.code, centreIds: [2, 1, 2] });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.body.user.centreIds, [1, 2]);
+    assert.match((await h.lastAudit()).details.centre, /Adeyemi Centre/);
+    await h.pool.query("UPDATE users SET must_change_password = FALSE WHERE email = 'gc@dlcf.test'");
+    const gc = await h.signedIn("gc@dlcf.test", created.body.temporaryPassword);
+    const me = (await gc.get("/api/auth/me")).body.user;
+    assert.deepEqual(me.centreIds, [1, 2]);
+    const centresSeen = new Set((await gc.get("/api/members?limit=200")).body.items.map((m) => m.centreId));
+    assert.ok(centresSeen.has(1) && centresSeen.has(2), "sees members of both centres");
+    assert.ok(![...centresSeen].some((id) => id !== 1 && id !== 2), "and no others");
+    assert.deepEqual((await gc.get("/api/members/stats")).body.centres.map((c) => c.id).sort(), [1, 2]);
+    const wesley = await admin.post("/api/members").send(h.validMember({ institution: "Wesley University", centre: "Wesley Centre", phone: "08066660001", firstName: "Elsewhere" }));
+    assert.equal((await gc.get(`/api/members/${wesley.body.id}`)).status, 404);
+    assert.equal((await gc.post("/api/members").send(h.validMember({ institution: "Adeyemi Federal University of Education", centre: "Adeyemi Centre", phone: "08066660002", firstName: "Mine" }))).status, 201);
+    assert.equal((await gc.post("/api/members").send(h.validMember({ institution: "Wesley University", centre: "Wesley Centre", phone: "08066660003", firstName: "Notmine" }))).status, 400);
+    const changed = await superAdmin.patch(`/api/users/${created.body.user.id}`).send({ centreIds: [3] });
+    assert.deepEqual(changed.body.user.centreIds, [3]);
+    assert.equal((await gc.get("/api/members")).status, 401, "changing an account's centres signs it out");
+    assert.equal((await superAdmin.patch(`/api/users/${created.body.user.id}`).send({ centreIds: [] })).status, 400);
+  });
+
+  test("a role limited to selected centres can't be given to accounts without any", async () => {
     const res = await superAdmin.patch("/api/roles/regional_sister").send({ label: "Regional sisters’ coordinator", regional: false, femaleOnly: true, permissions: [] });
     assert.equal(res.status, 409);
   });

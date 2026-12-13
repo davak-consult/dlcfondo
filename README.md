@@ -4,7 +4,7 @@ A web app for Deeper Life Campus Fellowship, Ondo Region. It keeps member record
 
 Every account has one **role**. A role decides:
 
-- **Which centres** it covers: one fellowship centre, or every centre in the region.
+- **Which centres** it covers: every centre in the region, or selected centres. With selected centres, each account is given the centres it looks after (one or several) when it is created on **Users**.
 - **Which members** it covers: everyone, or female members only (as for sisters’ coordinators).
 - **What it can do:** add, edit or remove members, approve online registrations, download reports, manage fellowship centres, manage user accounts, view the audit log.
 - **Which member details it can’t see**, for example date of birth or home address. Hidden details are left out of profiles, the directory, search, CSV reports, change history and the audit log. Editing a member never erases a detail the editor can’t see. Names, gender, centre, member type and status are always visible.
@@ -17,8 +17,8 @@ These roles are set up to start with, and the super admin can change or add to t
 |---|---|---|
 | Super admin | Every centre | Everything, including defining roles |
 | Regional admin | Every centre | Everything except defining roles |
-| Campus pastor | One centre | Add, edit and remove members, approve registrations, download reports |
-| Centre sisters’ coordinator | One centre, female members | As a campus pastor |
+| Campus pastor | Their selected centres | Add, edit and remove members, approve registrations, download reports |
+| Centre sisters’ coordinator | Their selected centres, female members | As a campus pastor |
 | Regional sisters’ coordinator | Every centre, female members | As a campus pastor |
 
 The server enforces all of this on every list, record, report and approval, so it holds even if someone edits the page in their browser. A change to a role applies to its accounts on their next request.
@@ -116,7 +116,7 @@ Health check endpoint: `GET /healthz`.
 ## Day-to-day operations
 
 - **Online registration:** share `https://your-domain/register` (or use **Copy registration link** on the **Registrations** page). People choose their institution and fellowship centre and fill in their own details. Their registration waits under **Registrations** until that centre's pastor or the regional admin approves it; only then does it appear in the directory, stats and reports. Rejected registrations are hidden and kept in the audit log. Submissions are limited to 10 per hour per network (`REGISTRATIONS_PER_HOUR`).
-- **Fellowship centres:** each institution (Adeyemi, UNIMED, Wesley) can have any number of fellowship centres. The regional admin adds and renames them on the **Fellowship centres** page, then assigns each campus pastor to one centre under **Users**. A pastor sees only the members of their own centre. A centre can only be removed if no member or user has ever been assigned to it.
+- **Fellowship centres:** each institution (Adeyemi, UNIMED, Wesley) can have any number of fellowship centres. The regional admin adds and renames them on the **Fellowship centres** page, then gives each campus pastor their centre (or several) under **Users**. A pastor sees only the members of the centres they look after. A centre can only be removed if no member or user has ever been assigned to it.
 - **Forgotten password:** the regional admin opens **Users** and clicks **Reset password**, then gives the one-time password to the person directly.
 - **Someone leaves:** **Deactivate** their account. They're signed out immediately and their history stays in the audit log.
 - **Backups:** rely on the database provider's backups. Test a restore at least once.

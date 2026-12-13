@@ -32,7 +32,8 @@ async function promoteToSuper({ email, source }) {
     const { rows: [user] } = await client.query("SELECT u.*, r.label AS role_label FROM users u JOIN roles r ON r.code = u.role WHERE lower(u.email) = $1 FOR UPDATE", [email]);
     if (!user) return null;
     if (user.role === "super_admin" && user.is_active) return user.full_name;
-    await client.query("UPDATE users SET role = 'super_admin', centre_id = NULL, is_active = TRUE, updated_at = NOW(3) WHERE id = $1", [user.id]);
+    await client.query("UPDATE users SET role = 'super_admin', is_active = TRUE, updated_at = NOW(3) WHERE id = $1", [user.id]);
+    await client.query("DELETE FROM user_centres WHERE user_id = $1", [user.id]);
     await client.query("DELETE FROM sessions WHERE user_id = $1", [user.id]);
     const changes = [{ label: "Role", from: user.role_label, to: LABELS.super_admin }, ...(user.is_active ? [] : [{ label: "Status", from: "Deactivated", to: "Active" }])];
     await audit.record(client, { ip: source, userAgent: source }, "user.update", { target: { type: "user", id: user.id, label: user.full_name }, details: { changes } });

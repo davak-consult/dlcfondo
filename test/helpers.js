@@ -32,11 +32,12 @@ async function applyMigration(file) {
   for (const statement of statements(fs.readFileSync(path.join(__dirname, "..", "migrations", file), "utf8"))) await pool.query(statement);
 }
 
-async function createUser({ email, name = "Test User", role = "regional_admin", centreId = null, password = PASSWORD, mustChange = false }) {
+async function createUser({ email, name = "Test User", role = "regional_admin", centreId = null, centreIds = centreId ? [centreId] : [], password = PASSWORD, mustChange = false }) {
   const id = crypto.randomUUID();
   await pool.query(
-    "INSERT INTO users (id, email, full_name, role, centre_id, password_hash, must_change_password) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    [id, email, name, role, centreId, await auth.hashPassword(password), mustChange]);
+    "INSERT INTO users (id, email, full_name, role, password_hash, must_change_password) VALUES ($1, $2, $3, $4, $5, $6)",
+    [id, email, name, role, await auth.hashPassword(password), mustChange]);
+  for (const centre of centreIds) await pool.query("INSERT INTO user_centres (user_id, centre_id) VALUES ($1, $2)", [id, centre]);
   return (await pool.query("SELECT * FROM users WHERE id = $1", [id])).rows[0];
 }
 
