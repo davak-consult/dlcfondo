@@ -85,12 +85,13 @@ router.get("/stats", async (req, res) => {
   const scope = scopeClause(req, params);
   const where = `deleted_at IS NULL AND approval = 'approved' AND ${scope}`;
   const { rows: [{ pending }] } = await query(`SELECT count(*) AS pending FROM members WHERE deleted_at IS NULL AND approval = 'pending' AND ${scope}`, params);
+  const { rows: pendingByCentre } = await query(`SELECT centre_id, count(*) AS n FROM members WHERE deleted_at IS NULL AND approval = 'pending' AND ${scope} GROUP BY centre_id`, params);
   const { rows: byCentre } = await query(`SELECT centre_id, count(*) AS total, CAST(SUM(role = 'Staff') AS SIGNED) AS staff, CAST(SUM(role = 'Corps member') AS SIGNED) AS corps FROM members WHERE ${where} GROUP BY centre_id`, params);
   // Running total of members at the end of each of the last six months.
   const { rows: joined } = await query(`SELECT DATE_FORMAT(date_joined, '%Y-%m') AS month, count(*) AS n FROM members WHERE ${where} GROUP BY month`, params);
   const monthly = recentMonths(6).map((month) => ({ month, total: joined.filter((r) => r.month <= month).reduce((sum, r) => sum + r.n, 0) }));
   const list = visibleCentres(req.user, await centres());
-  const centreStats = list.map((c) => { const row = byCentre.find((r) => r.centre_id === c.id) || { total: 0, staff: 0, corps: 0 }; return { ...c, total: row.total, staff: row.staff, corps: row.corps }; });
+  const centreStats = list.map((c) => { const row = byCentre.find((r) => r.centre_id === c.id) || { total: 0, staff: 0, corps: 0 }; return { ...c, total: row.total, staff: row.staff, corps: row.corps, students: row.total - row.staff - row.corps, pending: Number(pendingByCentre.find((r) => r.centre_id === c.id)?.n || 0) }; });
   const sum = (key) => centreStats.reduce((n, c) => n + c[key], 0);
   const total = sum("total"), staff = sum("staff"), corps = sum("corps");
   res.json({ total, staff, corps, students: total - staff - corps, pending, centres: centreStats, monthly });

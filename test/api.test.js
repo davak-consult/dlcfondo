@@ -750,7 +750,13 @@ describe("roles and access", () => {
     assert.ok(items.every((m) => m.role !== "Staff"), "no staff in the list");
     assert.equal((await coord.get("/api/members?role=Staff")).body.items.length, 0);
     assert.equal((await coord.get("/api/members?q=Hiddenstaff")).body.items.length, 0);
-    assert.equal((await coord.get("/api/members/stats")).body.staff, 0);
+    const coordStats = (await coord.get("/api/members/stats")).body;
+    assert.equal(coordStats.staff, 0);
+    assert.ok(coordStats.centres.every((c) => c.staff === 0 && c.students + c.corps === c.total), "per-centre counts leave staff out too");
+    const everyone = (await superAdmin.get("/api/members/stats")).body;
+    const unimedRow = everyone.centres.find((c) => c.name === "UNIMED Centre");
+    assert.ok(unimedRow.staff >= 1 && unimedRow.students >= 1 && unimedRow.students + unimedRow.staff + unimedRow.corps === unimedRow.total);
+    assert.equal(everyone.centres.reduce((n, c) => n + c.pending, 0), everyone.pending, "pending is counted per centre");
     assert.equal((await coord.get(`/api/members/${staffer}`)).status, 404);
     assert.equal((await h.lastAudit()).action, "access.denied");
     assert.doesNotMatch((await coord.get("/api/reports/members.csv")).text, /Hiddenstaff/);

@@ -133,7 +133,7 @@ function startApp(user, centres, session) {
   $("#typeFilter").innerHTML = `<option value="">All types</option>${(types || R.MEMBER_TYPES).map((t) => `<option>${esc(t)}</option>`).join("")}`;
   $$(".search-clear").forEach((b) => { b.hidden = true; });
   $("#auditIntegrity").innerHTML = "";
-  Object.assign(state, {view: "", centreFilter: "", memberPage: 1, auditPage: 1, registrationPage: 1, userPage: 1, stats: null, openMember: null});
+  Object.assign(state, {view: "", centreFilter: "", registrationCentre: "", memberPage: 1, auditPage: 1, registrationPage: 1, userPage: 1, stats: null, openMember: null});
   showView("Overview");
 }
 
@@ -192,10 +192,43 @@ async function loadStats() {
   $("#totalScope").textContent = `${femaleOnly() ? "Female members " : ""}${isRegional() ? "across your fellowship" : `at ${state.user.centreName}`}`.replace(/^./, (c) => c.toUpperCase());
   $("#sidebarCentres").innerHTML = stats.centres.map((c) => `<button class="centre-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i><span>${esc(c.name)}</span><small>${fmt(c.total)}</small></button>`).join("");
   $("#centreList").innerHTML = stats.centres.map((c) => `<button class="centre-row" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i><span class="centre-row-copy"><strong>${esc(c.name)}</strong><small>${esc(c.institution)}</small><span class="mini-bar"><i class="${dotFor(c)}" style="width:${pct(c.total, stats.total)}%"></i></span></span><span class="centre-total"><strong>${fmt(c.total)}</strong><small>${pct(c.total, stats.total)}%</small></span><b class="row-chevron">›</b></button>`).join("");
+  renderBreakdown(stats);
   renderCentresView();
   $$("[data-centre]").forEach((button) => { button.onclick = () => openCentre(Number(button.dataset.centre)); });
   renderChart(stats.monthly);
 }
+// Members by fellowship centre, split by member type. Every number opens the people it counts.
+function renderBreakdown(stats) {
+  const limit = R.memberTypesOf(R.roleOf(state.user));
+  const types = [["Student", "Students", "students"], ["Staff", "Staff", "staff"], ["Corps member", "Corps members", "corps"]]
+    .filter(([type, , key]) => (!limit || limit.includes(type)) && (type !== "Corps member" || stats.centres.some((c) => c.institutionKind === "corpers" || c.corps)));
+  const showPending = can("registrations.approve");
+  const count = (n, attrs, cls = "") => `<button type="button" class="count-link${n ? "" : " is-zero"}${cls}" ${attrs}>${fmt(n)}</button>`;
+  $("#breakdownHead").innerHTML = `<tr><th>FELLOWSHIP CENTRE</th>${types.map(([, label]) => `<th>${label.toUpperCase()}</th>`).join("")}<th>TOTAL</th>${showPending ? "<th>AWAITING APPROVAL</th>" : ""}</tr>`;
+  $("#breakdownRows").innerHTML = stats.centres.map((c) => `<tr><td><div class="breakdown-centre"><i class="centre-dot ${dotFor(c)}"></i><span><strong>${esc(c.name)}</strong><small>${esc(c.institutionShort || c.institution)}</small></span></div></td>${types.map(([type, label, key]) => `<td data-label="${label === "Corps members" ? "Corps" : label}">${count(c[key], `data-show-centre="${c.id}" data-show-type="${esc(type)}" aria-label="${esc(`${label} at ${c.name}: ${c[key]}`)}"`)}</td>`).join("")}<td data-label="Total"><span class="share-bar" aria-hidden="true"><i style="width:${pct(c.total, stats.total)}%"></i></span>${count(c.total, `data-show-centre="${c.id}" data-show-type="" aria-label="${esc(`Everyone at ${c.name}: ${c.total}`)}"`, " is-total")}</td>${showPending ? `<td data-label="Awaiting">${count(c.pending, `data-show-pending="${c.id}" aria-label="${esc(`Awaiting approval at ${c.name}: ${c.pending}`)}"`, c.pending ? " is-pending" : "")}</td>` : ""}</tr>`).join("");
+  const pendingTotal = stats.centres.reduce((n, c) => n + c.pending, 0);
+  $("#breakdownFoot").innerHTML = stats.centres.length > 1 ? `<tr><td>ALL CENTRES</td>${types.map(([type, label, key]) => `<td data-label="${label === "Corps members" ? "Corps" : label}">${count(stats[key], `data-show-centre="" data-show-type="${esc(type)}" aria-label="${esc(`All ${label.toLowerCase()}: ${stats[key]}`)}"`, " is-total")}</td>`).join("")}<td data-label="Total">${count(stats.total, `data-show-centre="" data-show-type="" aria-label="All members: ${stats.total}"`, " is-total")}</td>${showPending ? `<td data-label="Awaiting">${count(pendingTotal, `data-show-pending="" aria-label="All awaiting approval: ${pendingTotal}"`, pendingTotal ? " is-pending is-total" : "")}</td>` : ""}</tr>` : "";
+  $("#breakdownPanel").hidden = !stats.centres.length;
+}
+// Opens the member directory filtered to one centre (or all) and one member type (or all).
+const showCounted = guard(async (event) => {
+  const button = event.target.closest(".count-link"); if (!button) return;
+  if ("showPending" in button.dataset) {
+    state.registrationCentre = button.dataset.showPending;
+    $("#registrationSearch").value = "";
+    state.registrationPage = 1;
+    return showView("Registrations");
+  }
+  $("#searchBox").value = "";
+  ["#genderFilter", "#statusFilter", "#workerFilter"].forEach((s) => { $(s).value = ""; });
+  $("#typeFilter").value = button.dataset.showType;
+  state.centreFilter = button.dataset.showCentre && severalCentres() ? button.dataset.showCentre : "";
+  $("#schoolFilter").value = state.centreFilter;
+  state.memberPage = 1;
+  await showView("Members", {logFilter: true});
+});
+$("#breakdownPanel").addEventListener("click", showCounted);
+
 function renderChart(monthly) {
   const totals = monthly.map((m) => m.total);
   const empty = !Math.max(0, ...totals);
@@ -562,7 +595,10 @@ async function loadRegistrations() {
 }
 function renderRegistrations() {
   const words = searchWords($("#registrationSearch").value);
-  const found = registrations.filter((m) => matches([m.name, m.phone, m.centre, m.course, m.institution, m.email].join(" "), words));
+  const centre = state.centres.find((c) => String(c.id) === String(state.registrationCentre || ""));
+  $("#registrationCentreChip").hidden = !centre;
+  if (centre) $("#registrationCentreName").textContent = `${centre.name} only`;
+  const found = registrations.filter((m) => (!centre || m.centreId === centre.id) && matches([m.name, m.phone, m.centre, m.course, m.institution, m.email].join(" "), words));
   const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
   state.registrationPage = Math.min(state.registrationPage, pages);
   const shown = found.slice((state.registrationPage - 1) * PER_PAGE, state.registrationPage * PER_PAGE);
@@ -590,6 +626,7 @@ const registrationAction = guard(async (event) => {
   toast(action === "approve" ? `${member.name} is now a member of ${member.centre}.` : `The registration of ${member.name} was rejected.`);
 });
 $("#registrationRows").addEventListener("click", registrationAction);
+$("#registrationCentreClear").addEventListener("click", () => { state.registrationCentre = ""; state.registrationPage = 1; renderRegistrations(); });
 $("#copyRegisterLink").addEventListener("click", async () => {
   const link = `${window.location.origin}/register`;
   try { await navigator.clipboard.writeText(link); toast(`Copied ${link}`); } catch { await ask({title: "Copy the registration link", text: "Select the link below and copy it.", confirm: "Done", cancel: "Close", icon: "question", input: {label: "Registration link", value: link}}); }
@@ -1028,7 +1065,8 @@ $("#closeModal").addEventListener("click", () => closeModals(true));
 $$("[data-close]").forEach((button) => button.addEventListener("click", () => closeModals()));
 $$(".modal-backdrop").forEach((backdrop) => backdrop.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeModals(); }));
 $$("[data-view]").forEach((button) => button.addEventListener("click", () => {
-  if (button.dataset.view === "Members" && button.classList.contains("nav-item")) { state.centreFilter = ""; $("#schoolFilter").value = ""; state.memberPage = 1; }
+  if (button.dataset.view === "Members" && button.classList.contains("nav-item")) { state.centreFilter = ""; $("#schoolFilter").value = ""; $("#typeFilter").value = ""; state.memberPage = 1; }
+  if (button.dataset.view === "Registrations" && button.classList.contains("nav-item")) state.registrationCentre = "";
   showView(button.dataset.view);
 }));
 $("#addButton").addEventListener("click", () => openForm());

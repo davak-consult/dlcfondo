@@ -314,3 +314,29 @@ button,input,select,textarea,optgroup{font-family:inherit}
 @keyframes ask-in{from{opacity:0;transform:translateY(10px) scale(.96)}}
 @media(max-width:600px){.ask-backdrop{align-items:flex-end;padding:0}.ask{width:100%;border-radius:20px 20px 0 0;padding:26px 20px calc(20px + env(safe-area-inset-bottom));animation:ask-up .22s ease-out}.ask-actions{flex-direction:column-reverse}.ask-button{flex:none;width:100%;height:46px}@keyframes ask-up{from{transform:translateY(40px);opacity:.4}}}
 @media(prefers-reduced-motion:reduce){.ask,.ask-backdrop{animation:none}}
+
+/* Members by fellowship centre (overview) */
+.breakdown-panel{margin-top:14px;padding:17px 19px 8px}
+.breakdown-note{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.breakdown-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+.breakdown-table th{padding:9px 10px;text-align:right;font-size:10.5px;font-weight:600;letter-spacing:.08em;color:#8a8a98;border-bottom:1px solid var(--line);white-space:nowrap}
+.breakdown-table th:first-child,.breakdown-table td:first-child{text-align:left;padding-left:0}
+.breakdown-table td{padding:6px 10px;text-align:right;border-bottom:1px solid #f0f0f4}
+.breakdown-table tbody tr:hover td{background:#fafafd}
+.breakdown-centre{display:flex;align-items:center;gap:10px;min-width:180px}
+.breakdown-centre strong{display:block;font-size:13px;color:var(--ink)}
+.breakdown-centre small{display:block;font-size:11.5px;color:var(--muted);margin-top:1px}
+.count-link{min-width:44px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums;transition:background .15s,border-color .15s,color .15s}
+.count-link:hover,.count-link:focus-visible{background:#eeeefa;border-color:#d9daf0;color:var(--primary);outline:none}
+.count-link.is-zero{color:#b4b4c0;font-weight:500}
+.count-link.is-pending{color:#b5531f}
+.count-link.is-pending:hover,.count-link.is-pending:focus-visible{background:#fff3ea;border-color:#f5d3bb;color:#9a4517}
+.count-link.is-total{font-weight:700}
+.breakdown-table tfoot td{border-bottom:0;border-top:1px solid var(--line);padding-top:8px;padding-bottom:8px}
+.breakdown-table tfoot td:first-child{font-size:11px;font-weight:700;letter-spacing:.08em;color:#8a8a98}
+.share-bar{display:inline-block;vertical-align:middle;width:56px;height:5px;margin-right:8px;border-radius:5px;background:#ececf3;overflow:hidden}
+.share-bar i{display:block;height:100%;background:var(--primary);border-radius:inherit}
+.filter-chip{display:inline-flex;align-items:center;gap:6px;height:32px;margin-left:10px;padding:0 6px 0 12px;border-radius:16px;background:#eeeefa;color:var(--primary);font-size:12.5px;font-weight:600;white-space:nowrap}
+.filter-chip button{width:22px;height:22px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:15px;line-height:1;cursor:pointer}
+.filter-chip button:hover{background:#dcdcf3}
+@media(max-width:700px){.breakdown-panel{padding:14px 12px 4px}.breakdown-table,.breakdown-table tbody,.breakdown-table tfoot{display:block}.breakdown-table thead{display:none}.breakdown-table tr{display:flex;flex-wrap:wrap;gap:6px;padding:12px 0;border-bottom:1px solid #f0f0f4}.breakdown-table tbody tr:hover td{background:none}.breakdown-table td,.breakdown-table tfoot td{display:block;border:0;padding:0;text-align:left}.breakdown-table td:first-child{flex:1 0 100%;margin-bottom:2px}.breakdown-table td[data-label]{flex:1 1 0;min-width:0}.breakdown-table td[data-label]::before{content:attr(data-label);display:block;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9a9aa8;margin-bottom:2px}.breakdown-table tfoot tr{border-bottom:0;border-top:1px solid var(--line)}.breakdown-table tfoot td:first-child{padding-top:2px}.share-bar{display:none}.count-link{width:100%;min-width:0;height:36px;padding:0 8px;text-align:left;background:#f7f7fb;border-color:#efeff5}.count-link.is-zero{background:#fbfbfd}.breakdown-centre{min-width:0}.filter-chip{margin:8px 0 0}}
