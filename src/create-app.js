@@ -21,7 +21,7 @@ function requestLogger(req, res, next) {
 const PUBLIC = path.join(__dirname, "..", "public");
 const fingerprint = (file) => crypto.createHash("sha256").update(fs.readFileSync(path.join(PUBLIC, file))).digest("hex").slice(0, 12);
 // Each page with its local script/stylesheet links stamped with ?v=<content hash>. Built once at start-up.
-const pages = Object.fromEntries(["index.html", "register.html"].map((file) => [file,
+const pages = Object.fromEntries(["home.html", "index.html", "register.html"].map((file) => [file,
   fs.readFileSync(path.join(PUBLIC, file), "utf8").replace(/(src|href)="\.\/([\w./-]+\.(?:js|css))"/g, (_, attr, asset) => `${attr}="./${asset}?v=${fingerprint(asset)}"`)]));
 
 function createApp() {
@@ -53,18 +53,20 @@ function createApp() {
   api.use("/auth", require("./routes/auth"));
   api.use("/public", require("./routes/public"));
   api.use("/members", auth.requireAuth, require("./routes/members"));
-  api.use("/reports", auth.requireAuth, require("./routes/reports"));
+  api.use("/reports", auth.requireAuth, auth.requirePermission("reports.export"), require("./routes/reports"));
   api.use("/events", auth.requireAuth, require("./routes/events"));
-  api.use("/users", auth.requireAuth, auth.requireAdmin, require("./routes/users"));
-  api.use("/centres", auth.requireAuth, auth.requireAdmin, require("./routes/centres"));
-  api.use("/audit", auth.requireAuth, auth.requireAdmin, require("./routes/audit"));
+  api.use("/users", auth.requireAuth, auth.requirePermission("users.manage"), require("./routes/users"));
+  api.use("/roles", auth.requireAuth, auth.requirePermission("roles.manage", "users.manage"), require("./routes/roles"));
+  api.use("/centres", auth.requireAuth, auth.requirePermission("centres.manage"), require("./routes/centres"));
+  api.use("/audit", auth.requireAuth, auth.requirePermission("audit.view"), require("./routes/audit"));
   api.use((req, res) => res.status(404).json({ error: "Not found." }));
   app.use("/api", api);
 
   // Pages are never cached, and the scripts and styles they link to carry a fingerprint of their contents
   // (e.g. app.js?v=3f9a…), so after an update browsers always get matching files, never an old mix.
   const sendPage = (file) => (req, res) => res.set("Cache-Control", "no-cache").type("html").send(pages[file]);
-  app.get(["/", "/index.html"], sendPage("index.html"));
+  app.get(["/", "/home.html"], sendPage("home.html"));
+  app.get(["/dashboard", "/index.html"], sendPage("index.html"));
   app.get(["/register", "/register.html"], sendPage("register.html"));
   app.use(express.static(PUBLIC, {
     index: false,

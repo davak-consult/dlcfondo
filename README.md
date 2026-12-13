@@ -2,19 +2,33 @@
 
 A web app for Deeper Life Campus Fellowship, Ondo Region. It keeps member records for the fellowship centres, gives each pastor their own sign-in, and records every action in a tamper-evident audit log.
 
-- **Regional admin:** sees every centre, manages user accounts and fellowship centres, and reviews the audit log.
-- **Campus pastors:** see and manage members of their own fellowship centre only.
-- **Centre sisters’ coordinators:** see and manage the female members of their own fellowship centre only.
-- **Regional sisters’ coordinators:** see and manage the female members of every centre in the region.
+Every account has one **role**. A role decides:
 
-The server enforces these limits on every list, record, report and approval, so they hold even if someone edits the page in their browser.
+- **Which centres** it covers: one fellowship centre, or every centre in the region.
+- **Which members** it covers: everyone, or female members only (as for sisters’ coordinators).
+- **What it can do:** add, edit or remove members, approve online registrations, download reports, manage fellowship centres, manage user accounts, view the audit log.
+- **Which member details it can’t see**, for example date of birth or home address. Hidden details are left out of profiles, the directory, search, CSV reports, change history and the audit log. Editing a member never erases a detail the editor can’t see. Names, gender, centre, member type and status are always visible.
+
+The **super admin** has every permission and is the only role that can create and change roles, on the **Roles & access** page. That role itself is fixed. There is always at least one active super admin. Anyone else who manages accounts can only give out roles with no more access than their own, and can’t change accounts that have more access.
+
+These roles are set up to start with, and the super admin can change or add to them:
+
+| Role | Centres | Can do |
+|---|---|---|
+| Super admin | Every centre | Everything, including defining roles |
+| Regional admin | Every centre | Everything except defining roles |
+| Campus pastor | One centre | Add, edit and remove members, approve registrations, download reports |
+| Centre sisters’ coordinator | One centre, female members | As a campus pastor |
+| Regional sisters’ coordinator | Every centre, female members | As a campus pastor |
+
+The server enforces all of this on every list, record, report and approval, so it holds even if someone edits the page in their browser. A change to a role applies to its accounts on their next request.
 
 ## How it's built
 
 | Part | What it is |
 |---|---|
 | `src/` | Node.js (Express) API server |
-| `public/` | The dashboard pages, served by the same server |
+| `public/` | The public landing page (`/`), registration page (`/register`) and dashboard (`/dashboard`), served by the same server |
 | `public/member-schema.js` | Member fields and validation rules, used by **both** the browser and the server |
 | `migrations/` | MySQL/MariaDB schema, applied in order |
 | `scripts/` | Setup and maintenance commands |
@@ -55,8 +69,8 @@ Needs Node.js 20+ and Docker.
 npm install
 docker compose up -d db          # MariaDB on localhost:3307 (dev + test databases)
 npm run migrate
-npm run create-admin -- --email you@example.com --name "Your Name"   # prints a one-time password
-npm run dev                      # http://localhost:3000
+npm run create-admin -- --email you@example.com --name "Your Name" --super   # prints a one-time password
+npm run dev                      # http://localhost:3000 (dashboard at /dashboard)
 ```
 
 Run the tests (they reset the `dlcf_test` database):
@@ -78,7 +92,7 @@ You need a host that runs Node.js 20+ and a **MySQL or MariaDB database with aut
    - `DB_HOST=localhost`, `DB_PORT=3306`, `DB_NAME=…`, `DB_USER=…`, `DB_PASSWORD=…` (from step 1)
    - Leave `COOKIE_SECURE` unset (it defaults to on) and make sure the domain has SSL enabled.
 4. **Deploy**, then check `https://your-domain/healthz` returns `{"ok":true}`. The start-up log shows the migrations that ran. If it says `skipped 002_audit_append_only.sql`, your plan doesn't allow database triggers; everything still works and tampering is still detected.
-5. **Create the first admin** over SSH, from the app's folder: `npm run create-admin -- --email ... --name "..."`. The same `DB_*` variables must be set in that shell (e.g. `export DB_NAME=...`).
+5. **Create the first admin** over SSH, from the app's folder: `npm run create-admin -- --email ... --name "..." --super`. To make an existing account the super admin, run `npm run create-admin -- --email ... --super`. The same `DB_*` variables must be set in that shell (e.g. `export DB_NAME=...`).
 6. **Schedule the integrity check.** In hPanel **Advanced → Cron Jobs**, add a daily job that runs `npm run verify-audit` in the app's folder.
 
 Hostinger keeps automatic backups of your databases; you can also download one from **Databases → Backups**.
@@ -94,7 +108,7 @@ Any host that runs Node.js or Docker works with any MySQL 8.0.16+ or MariaDB 10.
    - Leave `COOKIE_SECURE` unset, so it defaults to on.
 3. **Use HTTPS.** Serve the site over HTTPS only; all of the hosts above do this automatically. Sign-in cookies are marked `Secure` and won't work over plain HTTP.
 4. **Restrict the app's database user.** Run `scripts/create-app-role.sql` once as an admin user (edit the database name and password first). Then switch the app's `DATABASE_URL` to the new `dlcf_app` user. Keep using the owner account for migrations.
-5. **Create the first admin.** Run `npm run create-admin -- --email ... --name "..."` once (most hosts have a "run command" or shell option). Sign in with the one-time password, then add campus pastors under **Users**.
+5. **Create the first admin.** Run `npm run create-admin -- --email ... --name "..." --super` once (most hosts have a "run command" or shell option). Sign in with the one-time password, then add campus pastors under **Users**.
 6. **Schedule the integrity check.** Add a daily job that runs `npm run verify-audit`. It exits with an error if the log was tampered with, so your host can alert you.
 
 Health check endpoint: `GET /healthz`.

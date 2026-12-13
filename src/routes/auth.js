@@ -7,7 +7,7 @@ const auth = require("../auth");
 const { centres } = require("../members");
 
 const router = express.Router();
-const loginLimiter = rateLimit({ windowMs: 15 * 60000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many sign-in attempts from this network. Try again in 15 minutes." } });
+const loginLimiter = rateLimit({ windowMs: 15 * 60000, limit: Number(process.env.LOGINS_PER_15_MINUTES || 20), standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many sign-in attempts from this network. Try again in 15 minutes." } });
 const GENERIC = "Email or password is incorrect.";
 
 router.post("/login", loginLimiter, async (req, res) => {
@@ -15,7 +15,7 @@ router.post("/login", loginLimiter, async (req, res) => {
   const password = String(req.body?.password || "");
   const ctx = audit.contextFrom(req);
   if (!email || !password) return res.status(400).json({ error: "Enter your email and password." });
-  const { rows: [row] } = await query("SELECT u.*, c.name AS centre_name FROM users u LEFT JOIN centres c ON c.id = u.centre_id WHERE lower(u.email) = $1", [email]);
+  const { rows: [row] } = await query(`${auth.USER_SELECT} WHERE lower(u.email) = $1`, [email]);
   if (!row) {
     await auth.burnTime(password);
     await audit.log(ctx, "auth.login_failed", { details: { email, reason: "no account with this email" } });
@@ -25,7 +25,7 @@ router.post("/login", loginLimiter, async (req, res) => {
   if (row.locked_until && row.locked_until > new Date()) {
     const minutes = Math.ceil((row.locked_until - Date.now()) / 60000);
     await audit.log(ctx, "auth.login_failed", { target: { type: "user", id: user.id, label: user.fullName }, details: { email, reason: "account is locked" } });
-    return res.status(423).json({ error: `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, or ask the regional admin to reset your password.` });
+    return res.status(423).json({ error: `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, or ask an administrator to reset your password.` });
   }
   const valid = await auth.checkPassword(row.password_hash, password);
   if (!valid || !row.is_active) {

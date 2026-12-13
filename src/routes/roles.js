@@ -1,0 +1,101 @@
+// Roles and what each may do and see. Anyone who manages users can list them (to assign them);
+// only the super admin can create, change or remove them. The super admin role itself is fixed.
+const express = require("express");
+const { tx } = require("../db");
+const audit = require("../audit");
+const { requirePermission } = require("../auth");
+const { listRoles, getRole } = require("../roles");
+const { PERMISSIONS, GRANTABLE, hideable, canAssign } = require("../../public/roles.js");
+const { FIELDS, groupLabel } = require("../../public/member-schema.js");
+
+const router = express.Router();
+const HIDEABLE = hideable(FIELDS).map((f) => f.key);
+const permissionLabel = (key) => PERMISSIONS.find((p) => p.key === key)?.label || key;
+const fieldLabel = (key) => { const f = FIELDS.find((x) => x.key === key); return f ? groupLabel(f) : key; };
+const target = (role) => ({ type: "role", id: role.code, label: role.label });
+const slug = (text) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 32) || "role";
+
+router.get("/", async (req, res) => {
+  const roles = await listRoles();
+  res.json({ items: roles.map((role) => ({ ...role, assignable: canAssign(req.user, role) })) });
+});
+
+router.use(requirePermission("roles.manage"));
+
+function validate(body, roles, current = null) {
+  const errors = {};
+  const label = String(body?.label || "").trim().replace(/\s+/g, " ");
+  if (label.length < 2 || label.length > 80) errors.label = "Give the role a name (2–80 characters).";
+  else if (roles.some((r) => r.code !== current?.code && r.label.toLowerCase() === label.toLowerCase())) errors.label = "Another role already has this name.";
+  const description = String(body?.description || "").trim().replace(/\s+/g, " ").slice(0, 300);
+  const pick = (value, allowed) => Array.isArray(value) ? [...new Set(value.filter((v) => allowed.includes(v)))] : [];
+  const data = {
+    label, description, regional: body?.regional === true, femaleOnly: body?.femaleOnly === true,
+    permissions: GRANTABLE.filter((p) => pick(body?.permissions, GRANTABLE).includes(p)),
+    hiddenFields: HIDEABLE.filter((k) => pick(body?.hiddenFields, HIDEABLE).includes(k))
+  };
+  return { data, errors };
+}
+const save = (client, code, data) => client.query(
+  "UPDATE roles SET label = $1, description = $2, regional = $3, female_only = $4, permissions = $5, hidden_fields = $6, updated_at = NOW(3) WHERE code = $7",
+  [data.label, data.description, data.regional, data.femaleOnly, JSON.stringify(data.permissions), JSON.stringify(data.hiddenFields), code]);
+
+router.post("/", async (req, res) => {
+  const roles = await listRoles();
+  const { data, errors } = validate(req.body, roles);
+  if (Object.keys(errors).length) return res.status(400).json({ error: "Some details need attention.", errors });
+  let code = slug(data.label);
+  for (let n = 2; roles.some((r) => r.code === code); n++) code = `${slug(data.label).slice(0, 32)}_${n}`;
+  await tx(async (client) => {
+    await client.query("INSERT INTO roles (code, label, permissions, hidden_fields) VALUES ($1, $2, '[]', '[]')", [code, data.label]);
+    await save(client, code, data);
+    await audit.record(client, audit.contextFrom(req), "role.create", { target: target({ code, label: data.label }), details: {
+      scope: data.regional ? "Every centre" : "One centre", members: data.femaleOnly ? "Female members only" : "All members",
+      permissions: data.permissions.map(permissionLabel), hidden: data.hiddenFields.map(fieldLabel)
+    } });
+  });
+  res.status(201).json({ role: await getRole(code) });
+});
+
+router.patch("/:code", async (req, res) => {
+  const roles = await listRoles();
+  const before = roles.find((r) => r.code === req.params.code);
+  if (!before) return res.status(404).json({ error: "Role not found." });
+  if (before.system) return res.status(400).json({ error: "The super admin role always has full access and can’t be changed." });
+  const { data, errors } = validate(req.body, roles, before);
+  if (Object.keys(errors).length) return res.status(400).json({ error: "Some details need attention.", errors });
+  const result = await tx(async (client) => {
+    if (!data.regional && before.regional) {
+      const { rows: [{ n }] } = await client.query("SELECT count(*) AS n FROM users WHERE role = $1 AND centre_id IS NULL", [before.code]);
+      if (n) { res.status(409).json({ error: `${n} account${n === 1 ? " with this role has" : "s with this role have"} no fellowship centre. Give ${n === 1 ? "it" : "them"} a centre under Users before limiting this role to one centre.` }); return null; }
+    }
+    await save(client, before.code, data);
+    const list = (items, label) => items.join(", ") || `No ${label}`;
+    const changes = [
+      ["Name", before.label, data.label], ["Description", before.description, data.description],
+      ["Centres", before.regional ? "Every centre" : "One centre", data.regional ? "Every centre" : "One centre"],
+      ["Members", before.femaleOnly ? "Female members only" : "All members", data.femaleOnly ? "Female members only" : "All members"],
+      ["Permissions", list(before.permissions.map(permissionLabel), "permissions"), list(data.permissions.map(permissionLabel), "permissions")],
+      ["Hidden details", list(before.hiddenFields.map(fieldLabel), "hidden details"), list(data.hiddenFields.map(fieldLabel), "hidden details")]
+    ].filter(([, from, to]) => from !== to).map(([label, from, to]) => ({ label, from, to }));
+    await audit.record(client, audit.contextFrom(req), "role.update", { target: target({ code: before.code, label: data.label }), details: { changes } });
+    return true;
+  });
+  // Permissions are read on every request, so people with this role get the new rules straight away.
+  if (result) res.json({ role: await getRole(before.code) });
+});
+
+// Only roles nobody has ever been given (including deactivated accounts) can be removed.
+router.delete("/:code", async (req, res) => {
+  const role = await getRole(req.params.code);
+  if (!role) return res.status(404).json({ error: "Role not found." });
+  if (role.system) return res.status(400).json({ error: "The super admin role can’t be removed." });
+  if (role.users) return res.status(409).json({ error: `${role.label} can’t be removed while ${role.users} account${role.users === 1 ? " has" : "s have"} it (including deactivated ones). Give ${role.users === 1 ? "that account" : "those accounts"} another role first.` });
+  await tx(async (client) => {
+    await client.query("DELETE FROM roles WHERE code = $1", [role.code]);
+    await audit.record(client, audit.contextFrom(req), "role.delete", { target: target(role) });
+  });
+  res.status(204).end();
+});
+
+module.exports = router;

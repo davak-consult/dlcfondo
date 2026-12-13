@@ -3,6 +3,8 @@ const { hash, verify } = require("@node-rs/argon2");
 const config = require("./config");
 const { query } = require("./db");
 const audit = require("./audit");
+const { toAccess, ROLE_COLUMNS } = require("./roles");
+const { can, PERMISSIONS } = require("../public/roles.js");
 
 const COOKIE = config.cookieSecure ? "__Host-dlcf_session" : "dlcf_session";
 const ARGON = { memoryCost: 19456, timeCost: 2, parallelism: 1 }; // OWASP argon2id baseline
@@ -54,13 +56,16 @@ async function destroySession(req, res) {
   res.clearCookie(COOKIE, { ...cookieOptions(), maxAge: undefined });
 }
 
+// A users row selected with USER_SELECT, as the signed-in user (with their role's access rules).
 function toUser(row) {
   return {
     id: row.id, email: row.email, fullName: row.full_name, role: row.role,
     centreId: row.centre_id, centreName: row.centre_name || null,
-    mustChangePassword: row.must_change_password
+    mustChangePassword: !!row.must_change_password,
+    access: toAccess(row, "role_")
   };
 }
+const USER_SELECT = `SELECT u.*, c.name AS centre_name, ${ROLE_COLUMNS} FROM users u JOIN roles r ON r.code = u.role LEFT JOIN centres c ON c.id = u.centre_id`;
 
 // Loads req.user from the session cookie; expired or idle sessions are removed.
 async function loadSession(req, res, next) {
@@ -69,8 +74,8 @@ async function loadSession(req, res, next) {
   if (!token) return next();
   const tokenHash = sha256(token);
   const { rows: [row] } = await query(
-    `SELECT s.token_hash, s.expires_at, s.last_seen_at, u.*, c.name AS centre_name
-       FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN centres c ON c.id = u.centre_id
+    `SELECT s.token_hash, s.expires_at, s.last_seen_at, u.*, c.name AS centre_name, ${ROLE_COLUMNS}
+       FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.code = u.role LEFT JOIN centres c ON c.id = u.centre_id
       WHERE s.token_hash = $1`, [tokenHash]);
   const idleLimit = Date.now() - config.sessionIdleMinutes * 60000;
   if (!row || !row.is_active || row.expires_at < new Date() || row.last_seen_at.getTime() < idleLimit) {
@@ -93,11 +98,14 @@ function requireAuth(req, res, next) {
   next();
 }
 
-function requireAdmin(req, res, next) {
-  if (req.user?.role === "regional_admin") return next();
-  audit.log(audit.contextFrom(req), "access.denied", { details: { resource: req.originalUrl.split("?")[0], reason: "this area is for the regional admin only" } })
-    .finally(() => res.status(403).json({ error: "Only the regional admin can do this.", code: "FORBIDDEN" }));
+// Refuses (and records) requests from users whose role lacks any of the given permissions.
+function forbid(req, res, permission) {
+  const label = PERMISSIONS.find((p) => p.key === permission)?.label || permission;
+  audit.log(audit.contextFrom(req), "access.denied", { details: { resource: req.originalUrl.split("?")[0], reason: `their role doesn’t include “${label.toLowerCase()}”` } })
+    .finally(() => res.status(403).json({ error: "Your role doesn’t allow this. Ask an administrator if you need it.", code: "FORBIDDEN" }));
 }
+// Middleware: continues when the user's role has at least one of the permissions.
+const requirePermission = (...permissions) => (req, res, next) => permissions.some((p) => can(req.user, p)) ? next() : forbid(req, res, permissions[0]);
 
 // Mutating API requests must carry a custom header (which cross-site forms can't set)
 // and, when the browser sends one, an Origin matching this host.
@@ -112,4 +120,4 @@ function csrfGuard(req, res, next) {
   next();
 }
 
-module.exports = { COOKIE, hashPassword, checkPassword, burnTime, passwordProblem, temporaryPassword, createSession, destroySession, loadSession, requireAuth, requireAdmin, csrfGuard, toUser, sha256 };
+module.exports = { COOKIE, hashPassword, checkPassword, burnTime, passwordProblem, temporaryPassword, createSession, destroySession, loadSession, requireAuth, requirePermission, forbid, csrfGuard, toUser, USER_SELECT, sha256 };

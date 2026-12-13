@@ -64,11 +64,12 @@
       <nav class="main-nav" aria-label="Main navigation">
         <button class="nav-item nav-active" data-view="Overview"><span class="nav-icon">▦</span><span>Overview</span></button>
         <button class="nav-item" data-view="Members"><span class="nav-icon">♙</span><span>Members</span><span class="nav-count" id="navCount">0</span></button>
-        <button class="nav-item" data-view="Registrations"><span class="nav-icon">✎</span><span>Registrations</span><span class="nav-count nav-count-alert" id="pendingCount" hidden>0</span></button>
+        <button class="nav-item" data-view="Registrations" data-permission="registrations.approve"><span class="nav-icon">✎</span><span>Registrations</span><span class="nav-count nav-count-alert" id="pendingCount" hidden>0</span></button>
         <button class="nav-item" data-view="Fellowship centres"><span class="nav-icon">▤</span><span>Fellowship centres</span></button>
-        <button class="nav-item" data-view="Reports"><span class="nav-icon">▧</span><span>Reports</span></button>
-        <button class="nav-item admin-only" data-view="Users"><span class="nav-icon">⚇</span><span>Users</span></button>
-        <button class="nav-item admin-only" data-view="Audit log"><span class="nav-icon">◷</span><span>Audit log</span></button>
+        <button class="nav-item" data-view="Reports" data-permission="reports.export"><span class="nav-icon">▧</span><span>Reports</span></button>
+        <button class="nav-item" data-view="Users" data-permission="users.manage"><span class="nav-icon">⚇</span><span>Users</span></button>
+        <button class="nav-item" data-view="Roles" data-permission="roles.manage"><span class="nav-icon">⚿</span><span>Roles &amp; access</span></button>
+        <button class="nav-item" data-view="Audit log" data-permission="audit.view"><span class="nav-icon">◷</span><span>Audit log</span></button>
       </nav>
       <div class="nav-label centres-label" id="centresLabel">YOUR CENTRES</div>
       <div id="sidebarCentres"></div>
@@ -81,7 +82,7 @@
     <main class="main-area">
       <header class="topbar"><div class="topbar-left"><button class="icon-button mobile-menu" id="openMenu" aria-label="Open menu">☰</button><div class="breadcrumbs"><span>Ondo Region</span><b>›</b><strong id="crumb">Overview</strong></div></div><div class="topbar-actions"><span class="user-chip" id="userChip"></span><button class="icon-button notification-button" id="notifyButton" aria-label="Notifications">♧</button><div class="avatar avatar-admin top-avatar" id="topInitials"></div></div></header>
       <div class="content-wrap">
-        <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span><span id="todayLabel"></span></div><h1 id="pageTitle">Good morning</h1><p class="page-subtitle" id="subtitle"></p></div><div class="heading-actions"><button class="button button-secondary" id="exportButton">⇩ Print page</button><button class="button button-primary" id="addButton">＋ Add a member</button></div></div>
+        <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span><span id="todayLabel"></span></div><h1 id="pageTitle">Good morning</h1><p class="page-subtitle" id="subtitle"></p></div><div class="heading-actions"><button class="button button-secondary" id="exportButton">⇩ Print page</button><button class="button button-primary" id="addButton" data-permission="members.add">＋ Add a member</button></div></div>
         <div class="scope-banner" id="scopeBanner" hidden><span>◈</span><span id="scopeText"></span></div>
 
         <div id="overviewView">
@@ -92,7 +93,7 @@
           <footer class="footer-note">◈ Every view, change and export is recorded in the audit log.</footer>
         </div>
 
-        <section class="panel directory-panel" id="directoryView" hidden><div class="directory-toolbar"><div><div class="panel-kicker">MEMBER DIRECTORY</div><h2 id="directoryTitle">All members</h2><p>Browse students and staff across your authorised fellowship centres.</p></div><button class="button button-primary" id="directoryAdd">＋ Add a member</button></div><div class="filters-row search-row"><label class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><input id="searchBox" type="search" placeholder="Search name, course, department, phone, unit…" aria-label="Search name, course, department, phone, unit…" autocomplete="off" enterkeyhint="search"><button type="button" class="search-clear" data-clear="#searchBox" aria-label="Clear search" hidden>×</button><kbd>⌘ K</kbd></label></div>
+        <section class="panel directory-panel" id="directoryView" hidden><div class="directory-toolbar"><div><div class="panel-kicker">MEMBER DIRECTORY</div><h2 id="directoryTitle">All members</h2><p>Browse students and staff across your authorised fellowship centres.</p></div><button class="button button-primary" id="directoryAdd" data-permission="members.add">＋ Add a member</button></div><div class="filters-row search-row"><label class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><input id="searchBox" type="search" placeholder="Search name, course, department, phone, unit…" aria-label="Search name, course, department, phone, unit…" autocomplete="off" enterkeyhint="search"><button type="button" class="search-clear" data-clear="#searchBox" aria-label="Clear search" hidden>×</button><kbd>⌘ K</kbd></label></div>
           <div class="filters-row chip-row" role="group" aria-label="Filter members">
             <label class="filter-select regional-only" id="institutionFilter"><select id="schoolFilter" aria-label="Fellowship centre"><option value="">All centres</option></select></label>
             <label class="filter-select"><select id="typeFilter" aria-label="Member type"><option value="">All types</option><option>Student</option><option>Staff</option><option>Corps member</option></select></label>
@@ -115,10 +116,15 @@
         <section class="panel reports-panel" id="reportsView" hidden><div class="reports-icon">▧</div><h2>Reports</h2><p>Download membership data for your authorised centres. Every download is recorded in the audit log.</p><div class="report-row"><div class="report-file">▤</div><span><strong>Member directory</strong><small>Every member in your access scope, all fields</small></span><a class="button button-secondary" id="downloadSummary" href="/api/reports/members.csv" download>⇩ Download CSV</a></div><div class="report-row"><div class="report-file">▦</div><span><strong>Monthly membership overview</strong><small>New members per centre, last 12 months</small></span><a class="button button-secondary" id="downloadMonthly" href="/api/reports/monthly.csv" download>⇩ Download CSV</a></div></section>
 
         <section class="panel directory-panel" id="usersView" hidden>
-          <div class="directory-toolbar"><div><div class="panel-kicker">ACCESS</div><h2>User accounts</h2><p>Who can sign in, and which fellowship centre each campus pastor can see.</p></div><button class="button button-primary" id="addUser">＋ Add a user</button></div>
+          <div class="directory-toolbar"><div><div class="panel-kicker">ACCESS</div><h2>User accounts</h2><p>Who can sign in, the role that decides what they can do and see, and the centre they look after.</p></div><button class="button button-primary" id="addUser">＋ Add a user</button></div>
           <div class="filters-row search-row"><label class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><input id="userSearch" type="search" placeholder="Search name, email, role or centre" aria-label="Search name, email, role or centre" autocomplete="off" enterkeyhint="search"><button type="button" class="search-clear" data-clear="#userSearch" aria-label="Clear search" hidden>×</button></label></div>
           <div class="table-wrap"><table class="member-table users-table stack-table"><thead><tr><th>NAME</th><th>ROLE</th><th>CENTRE</th><th>STATUS</th><th>LAST SIGN-IN</th><th></th></tr></thead><tbody id="userRows"></tbody></table><div class="empty-state" id="usersNoMatch" hidden><strong>No accounts match this search</strong><span>Try another name, email or centre.</span></div></div>
           <div class="table-footer" id="usersPager"></div>
+        </section>
+
+        <section class="panel directory-panel roles-panel" id="rolesView" hidden>
+          <div class="directory-toolbar"><div><div class="panel-kicker">ACCESS CONTROL</div><h2>Roles &amp; access</h2><p>Each account has one role. A role decides which centres and members it covers, what it can do, and which member details it can’t see.</p></div><button class="button button-primary" id="addRole">＋ New role</button></div>
+          <div class="role-list" id="roleList"></div>
         </section>
 
         <section class="panel audit-panel" id="auditView" hidden>
@@ -155,6 +161,21 @@
     <div class="form-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary" id="userSave">Create account</button></div>
   </form></div>
 
+  <!-- Create or edit a role (super admin) -->
+  <div class="modal-backdrop" id="roleBackdrop" hidden><form class="profile-modal user-form role-form" id="roleForm" role="dialog" aria-modal="true" aria-labelledby="roleFormTitle" novalidate>
+    <div class="modal-top"><div><span class="modal-label" id="roleFormKicker">NEW ROLE</span><h2 class="wizard-title" id="roleFormTitle">Create a role</h2></div><button type="button" class="icon-button" data-close aria-label="Close">×</button></div>
+    <div class="form-grid user-grid">
+      <div class="field field-wide" data-field="label"><label for="r-label">Role name <span class="req">*</span></label><input id="r-label" name="label" maxlength="80" autocomplete="off" placeholder="e.g. Fellowship admin"><small class="error" id="re-label"></small></div>
+      <div class="field field-wide"><label for="r-description">What this role is for</label><input id="r-description" name="description" maxlength="300" autocomplete="off" placeholder="Shown when assigning the role"></div>
+      <div class="field field-wide"><span class="field-label">Centres</span><div class="choice-group" role="radiogroup"><label class="choice"><input type="radio" name="regional" value="no"><span>One fellowship centre</span></label><label class="choice"><input type="radio" name="regional" value="yes"><span>Every centre in the region</span></label></div><small class="help">With one centre, each account is given its centre when it’s created.</small></div>
+      <div class="field field-wide"><label class="check"><input type="checkbox" name="femaleOnly"><span>Female members only <small class="help">(as for sisters’ coordinators)</small></span></label></div>
+      <fieldset class="field field-wide role-fieldset"><legend>What this role can do</legend><p class="help">Everyone can view the members their role covers.</p><div class="check-grid" id="rolePermissions"></div></fieldset>
+      <fieldset class="field field-wide role-fieldset"><legend>Member details this role can see</legend><p class="help">Untick anything this role shouldn’t see, such as date of birth. Hidden details are left out of profiles, search, reports and history. Names, gender, centre, member type and status are always visible.</p><div class="field-actions"><button type="button" class="text-link" data-fields="all">Show all</button><button type="button" class="text-link" data-fields="none">Hide all</button></div><div id="roleFields"></div></fieldset>
+    </div>
+    <p class="form-error" id="roleFormError" hidden></p>
+    <div class="form-actions"><button type="button" class="button button-danger" id="roleDelete" hidden>Remove role</button><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary" id="roleSave">Create role</button></div>
+  </form></div>
+
   <!-- Add or rename a fellowship centre (regional admin) -->
   <div class="modal-backdrop" id="centreBackdrop" hidden><form class="profile-modal user-form" id="centreForm" role="dialog" aria-modal="true" aria-labelledby="centreFormTitle" novalidate>
     <div class="modal-top"><div><span class="modal-label" id="centreFormKicker">NEW FELLOWSHIP CENTRE</span><h2 class="wizard-title" id="centreFormTitle">Add a fellowship centre</h2></div><button type="button" class="icon-button" data-close aria-label="Close">×</button></div>
@@ -177,7 +198,7 @@
 
   <!-- Help -->
   <div class="modal-backdrop" id="helpBackdrop" hidden><section class="profile-modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><div class="modal-top"><span class="modal-label" id="helpTitle">HELP CENTRE</span><button type="button" class="icon-button" data-close aria-label="Close help">×</button></div>
-    <div class="profile-section help-list"><h3>Adding members</h3><p>Use <strong>Add a member</strong>. The form has four short steps (personal, campus, fellowship, family) and a final review. Fields marked <strong>*</strong> are required.</p><h3>Finding members</h3><p>Open <strong>Members</strong>, then search by name, course or phone. Press <kbd>⌘ K</kbd> (or Ctrl K) to jump to search.</p><h3>Viewing, editing and removing</h3><p>Click a member to open their profile. Use <strong>Edit details</strong> to update the record or <strong>Remove</strong> to delete it. If someone else saved changes while you were editing, you’ll be asked to reload first.</p><h3>Reports</h3><p>On <strong>Reports</strong>, download the member directory or the monthly overview as CSV files.</p><h3>Accounts and access</h3><p>Campus pastors see only their own centre. The regional admin manages accounts on <strong>Users</strong> and can reset forgotten passwords. You’re signed out after 30 minutes without activity.</p><h3>Audit log</h3><p>Every sign-in, view, change, export and denied access attempt is recorded. The regional admin can review it on <strong>Audit log</strong> and use <strong>Verify integrity</strong> to confirm nothing has been altered.</p></div>
+    <div class="profile-section help-list"><h3>Adding members</h3><p>Use <strong>Add a member</strong>. The form has four short steps (personal, campus, fellowship, family) and a final review. Fields marked <strong>*</strong> are required.</p><h3>Finding members</h3><p>Open <strong>Members</strong>, then search by name, course or phone. Press <kbd>⌘ K</kbd> (or Ctrl K) to jump to search.</p><h3>Viewing, editing and removing</h3><p>Click a member to open their profile. Use <strong>Edit details</strong> to update the record or <strong>Remove</strong> to delete it. If someone else saved changes while you were editing, you’ll be asked to reload first.</p><h3>Reports</h3><p>On <strong>Reports</strong>, download the member directory or the monthly overview as CSV files.</p><h3>Accounts and access</h3><p>Your role decides which centres and members you see, what you can do, and which member details are shown to you. Administrators manage accounts on <strong>Users</strong> and can reset forgotten passwords; the super admin defines roles on <strong>Roles &amp; access</strong>. You’re signed out after 30 minutes without activity.</p><h3>Audit log</h3><p>Every sign-in, view, change, export and denied access attempt is recorded. Administrators can review it on <strong>Audit log</strong> and use <strong>Verify integrity</strong> to confirm nothing has been altered.</p></div>
   </section></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

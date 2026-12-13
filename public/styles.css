@@ -246,3 +246,32 @@ body{background:var(--canvas);color:#34354d}
 .sidebar-bottom{padding-top:12px}
 /* Montserrat everywhere: form controls don't inherit the page font by default. */
 button,input,select,textarea,optgroup{font-family:inherit}
+
+/* Roles & access */
+.role-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;padding:20px 0}
+.role-card{border:1px solid var(--line);border-radius:14px;padding:18px;background:#fff;display:flex;flex-direction:column;gap:10px}
+.role-card-system{background:#f7f7fc;border-color:#dcdcef}
+.role-card header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.role-card h3{margin:0 0 4px;font-size:14px;color:var(--ink)}
+.role-card header p{margin:0;font-size:12px;color:#7d7d89;line-height:1.5}
+.role-tag{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:4px;background:#e8e8f3;color:#3e3f8b;font-size:10.5px;letter-spacing:.4px;text-transform:uppercase;vertical-align:2px}
+.role-count{white-space:nowrap;font-size:12px;color:#8b8b95}
+.role-scope{margin:0;font-size:12px;font-weight:600;color:#4c4d86}
+.role-perms{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.role-perms li{font-size:11.5px;padding:4px 8px;border-radius:6px;background:#f1f1f6;color:#545466}
+.role-perms .role-perm-none{background:#fff6ec;color:#7d4a12}
+.role-hidden{margin:0;font-size:12px;color:#9a4a2b;line-height:1.5}
+.role-hidden-none{color:#8b8b95}
+.role-card footer{margin-top:auto;padding-top:10px;border-top:1px solid #efeff2}
+.role-form{width:min(640px,100%)}
+.role-fieldset{border:0;padding:0;margin:0}
+.role-fieldset legend{font-size:13px;font-weight:700;color:var(--ink);padding:0;margin-bottom:4px}
+.role-fieldset .help{display:block;margin:0 0 10px}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.role-field-group{margin-top:10px}
+.role-field-group h4{margin:0 0 8px;font-size:11.5px;letter-spacing:.6px;text-transform:uppercase;color:#8b8b96}
+.field-actions{display:flex;gap:14px}
+.role-form .form-actions .button-danger{margin-right:auto;height:36px}
+.field-restricted{display:none !important}
+.restricted-note{font-size:12px;color:#8b8b95;margin:12px 0 0}
+@media(max-width:600px){.check-grid{grid-template-columns:1fr}}

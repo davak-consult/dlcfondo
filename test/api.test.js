@@ -446,13 +446,20 @@ describe("public registration and approval", () => {
     assert.equal(res.status, 200);
     assert.ok(res.body.centres["Adeyemi Federal University of Education"].includes("Adeyemi Centre"));
   });
+  test("the landing page links to registration and the dashboard sign-in", async () => {
+    const res = await h.request(h.app).get("/");
+    assert.equal(res.status, 200);
+    assert.match(res.text, /href="\/register"/);
+    assert.match(res.text, /href="\/dashboard"/);
+    assert.match((await h.request(h.app).get("/dashboard")).text, /app\.js/);
+  });
   test("the registration page is served without signing in", async () => {
     const res = await h.request(h.app).get("/register");
     assert.equal(res.status, 200);
     assert.match(res.text, /register\.js/);
   });
   test("pages link fingerprinted scripts and styles so updates are never mixed with cached files", async () => {
-    for (const path of ["/", "/register"]) {
+    for (const path of ["/", "/dashboard", "/register"]) {
       const res = await h.request(h.app).get(path);
       assert.equal(res.headers["cache-control"], "no-cache");
       const assets = [...res.text.matchAll(/(?:src|href)="\.\/([\w./-]+\.(?:js|css))(\?v=[0-9a-f]{12})?"/g)];
@@ -511,6 +518,116 @@ describe("public registration and approval", () => {
     assert.equal(entry.details.reason, "Not a student here");
     assert.equal(entry.details.snapshot.firstName, "Spam");
     assert.equal((await admin.get(`/api/members/${id}`)).status, 404);
+  });
+});
+
+describe("roles and access", () => {
+  let superAdmin, fellowshipAdmin, memberId, roleCode;
+  const adeyemi = { institution: "Adeyemi Federal University of Education", centre: "Adeyemi Centre" };
+  before(async () => {
+    await h.createUser({ email: "super@dlcf.test", name: "Super Admin", role: "super_admin" });
+    superAdmin = await h.signedIn("super@dlcf.test");
+  });
+
+  test("only the super admin can define roles; user managers can only list them", async () => {
+    assert.equal((await admin.get("/api/roles")).status, 200);
+    assert.equal((await admin.post("/api/roles").send({ label: "Sneaky", permissions: ["audit.view"] })).status, 403);
+    assert.equal((await adeyemiPastor.get("/api/roles")).status, 403);
+    const res = await superAdmin.post("/api/roles").send({
+      label: "Fellowship admin", description: "Runs one centre's records", regional: false,
+      permissions: ["members.add", "members.edit", "roles.manage", "made.up"], hiddenFields: ["dob", "firstName", "nope"]
+    });
+    assert.equal(res.status, 201);
+    roleCode = res.body.role.code;
+    assert.equal(roleCode, "fellowship_admin");
+    assert.deepEqual(res.body.role.permissions, ["members.add", "members.edit"], "only grantable permissions are kept");
+    assert.deepEqual(res.body.role.hiddenFields, ["dob"], "core details can't be hidden");
+    assert.equal((await h.lastAudit()).action, "role.create");
+  });
+
+  test("the super admin role is fixed", async () => {
+    assert.equal((await superAdmin.patch("/api/roles/super_admin").send({ label: "Less", permissions: [] })).status, 400);
+    assert.equal((await superAdmin.delete("/api/roles/super_admin")).status, 400);
+  });
+
+  test("a role's hidden details never reach its users", async () => {
+    const created = await admin.post("/api/members").send(h.validMember({ ...adeyemi, phone: "08077770001", firstName: "Hidden", dob: "2001-05-04" }));
+    assert.equal(created.status, 201);
+    memberId = created.body.id;
+    await h.createUser({ email: "fadmin@dlcf.test", name: "Fellowship Admin", role: roleCode, centreId: 1 });
+    fellowshipAdmin = await h.signedIn("fadmin@dlcf.test");
+    const me = await fellowshipAdmin.get("/api/auth/me");
+    assert.deepEqual(me.body.user.access.hiddenFields, ["dob"]);
+    const profile = await fellowshipAdmin.get(`/api/members/${memberId}`);
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.dob, "");
+    assert.equal(profile.body.phone, "0807 777 0001");
+    const list = await fellowshipAdmin.get("/api/members?q=Hidden");
+    assert.equal(list.body.items[0].dob, "");
+    assert.equal((await admin.get(`/api/members/${memberId}`)).body.dob, "2001-05-04");
+  });
+
+  test("editing keeps hidden details, and their change history is withheld", async () => {
+    await superAdmin.put(`/api/members/${memberId}`).send(h.validMember({ ...adeyemi, phone: "08077770001", firstName: "Hidden", dob: "2002-06-07" }));
+    const before = (await admin.get(`/api/members/${memberId}`)).body;
+    const res = await fellowshipAdmin.put(`/api/members/${memberId}`).send(h.validMember({ ...adeyemi, phone: "08077770001", firstName: "Hidden", otherNames: "Kept", dob: "1990-01-01", updatedAt: before.updatedAt }));
+    assert.equal(res.status, 200);
+    assert.equal((await admin.get(`/api/members/${memberId}`)).body.dob, "2002-06-07", "the hidden date of birth wasn't overwritten");
+    const history = (await fellowshipAdmin.get(`/api/members/${memberId}/history`)).body.items;
+    const dobChange = history.flatMap((e) => e.details.changes || []).find((c) => c.field === "dob");
+    assert.equal(dobChange.from, "(hidden for your role)");
+    assert.equal(dobChange.to, "(hidden for your role)");
+  });
+
+  test("a hidden required detail isn't required of that role, and a search can't reveal it", async () => {
+    await superAdmin.patch(`/api/roles/${roleCode}`).send({ label: "Fellowship admin", regional: false, permissions: ["members.add", "members.edit"], hiddenFields: ["dob", "homeAddress", "phone"] });
+    const res = await fellowshipAdmin.post("/api/members").send(h.validMember({ ...adeyemi, firstName: "Nophone", phone: "", homeAddress: "" }));
+    assert.equal(res.status, 201);
+    assert.equal(res.body.phone, "");
+    assert.equal((await fellowshipAdmin.get("/api/members?q=0807 777 0001")).body.total, 0);
+    assert.equal((await admin.get("/api/members?q=0807 777 0001")).body.total, 1);
+  });
+
+  test("permissions the role lacks are refused", async () => {
+    assert.equal((await fellowshipAdmin.delete(`/api/members/${memberId}`)).status, 403);
+    assert.equal((await h.lastAudit()).action, "access.denied");
+    assert.equal((await fellowshipAdmin.get("/api/reports/members.csv")).status, 403);
+    assert.equal((await fellowshipAdmin.get("/api/members/pending")).status, 403);
+    assert.equal((await fellowshipAdmin.get("/api/users")).status, 403);
+  });
+
+  test("reports leave out hidden details", async () => {
+    await superAdmin.patch(`/api/roles/${roleCode}`).send({ label: "Fellowship admin", regional: false, permissions: ["members.add", "members.edit", "reports.export"], hiddenFields: ["dob"] });
+    const csv = (await fellowshipAdmin.get("/api/reports/members.csv")).text;
+    assert.ok(!csv.includes("Date of birth"));
+    assert.ok(!csv.includes("2002-06-07"));
+    assert.ok((await admin.get("/api/reports/members.csv")).text.includes("Date of birth"));
+  });
+
+  test("nobody can give out more access than they have", async () => {
+    const asSuper = await admin.post("/api/users").send({ email: "climb@dlcf.test", fullName: "Climber", role: "super_admin" });
+    assert.equal(asSuper.status, 400);
+    assert.ok(asSuper.body.errors.role);
+    const { body: { items } } = await admin.get("/api/users");
+    const superAccount = items.find((u) => u.email === "super@dlcf.test");
+    assert.equal(superAccount.canManage, false);
+    assert.equal((await admin.patch(`/api/users/${superAccount.id}`).send({ isActive: false })).status, 403);
+    assert.equal((await admin.post(`/api/users/${superAccount.id}/reset-password`)).status, 403);
+    assert.equal((await admin.post("/api/users").send({ email: "fa2@dlcf.test", fullName: "Second Admin", role: roleCode, centreId: 1 })).status, 201);
+  });
+
+  test("there is always an active super admin, and roles in use can't be removed", async () => {
+    const { body: { items } } = await superAdmin.get("/api/users");
+    const me = items.find((u) => u.email === "super@dlcf.test");
+    assert.equal((await superAdmin.patch(`/api/users/${me.id}`).send({ role: "regional_admin" })).status, 400);
+    assert.equal((await superAdmin.delete(`/api/roles/${roleCode}`)).status, 409);
+    const spare = await superAdmin.post("/api/roles").send({ label: "Spare", permissions: [] });
+    assert.equal((await superAdmin.delete(`/api/roles/${spare.body.role.code}`)).status, 204);
+  });
+
+  test("a role limited to one centre can't be given to accounts without one", async () => {
+    const res = await superAdmin.patch("/api/roles/regional_sister").send({ label: "Regional sisters’ coordinator", regional: false, femaleOnly: true, permissions: [] });
+    assert.equal(res.status, 409);
   });
 });
 

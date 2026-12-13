@@ -15,9 +15,10 @@ const formatTime = (iso) => new Date(iso).toLocaleString("en-GB", {day: "numeric
 
 const state = {user: null, centres: [], stats: null, view: "Overview", centreFilter: "", memberPage: 1, auditPage: 1, registrationPage: 1, userPage: 1, openMember: null, idleMinutes: 30, lastActivity: Date.now()};
 const R = window.Roles;
-const isAdmin = () => state.user?.role === "regional_admin";
+const can = (permission) => R.can(state.user, permission); // what the user's role allows (the server checks too)
 const isRegional = () => R.roleOf(state.user).regional;   // sees every centre
-const femaleOnly = () => R.roleOf(state.user).femaleOnly; // sisters' coordinators
+const femaleOnly = () => R.roleOf(state.user).femaleOnly; // e.g. sisters' coordinators
+const isHidden = (key) => R.hiddenFields(state.user).has(key); // member details the user's role can't see
 const allowedCentres = () => isRegional() ? state.centres : state.centres.filter((c) => c.id === state.user.centreId);
 // What the member form may offer this user: institutions, and the centres under each.
 function formCtx() {
@@ -113,14 +114,16 @@ function startApp(user, centres, session) {
   const role = R.roleOf(user), where = role.regional ? "All centres" : user.centreName;
   $("#profileScope").textContent = `${role.label} · ${where}`;
   $("#userChip").textContent = role.regional ? role.label : user.centreName;
-  $$(".admin-only").forEach((node) => { node.hidden = !isAdmin(); });
+  $$("[data-permission]").forEach((node) => { node.hidden = !can(node.dataset.permission); });
   $$(".regional-only").forEach((node) => { node.hidden = !role.regional; });
-  $("#scopeBanner").hidden = isAdmin();
-  $("#scopeText").innerHTML = `<strong>${esc(where)}</strong> · You can see and add ${role.femaleOnly ? "female members" : "members"}${role.regional ? " in every centre" : " of this centre only"}.`;
+  $("#scopeBanner").hidden = role.regional && !role.femaleOnly && !R.hiddenFields(user).size;
+  const hiddenNote = R.hiddenFields(user).size ? " Some member details are hidden for your role." : "";
+  $("#scopeText").innerHTML = `<strong>${esc(where)}</strong> · You can see${can("members.add") ? " and add" : ""} ${role.femaleOnly ? "female members" : "members"}${role.regional ? " in every centre" : " of this centre only"}.${esc(hiddenNote)}`;
   $("#schoolFilter").innerHTML = centreOptions("All centres");
   $("#centresLabel").textContent = role.regional ? "YOUR CENTRES" : "YOUR CENTRE";
   // Nothing from a previous user's session (searches, filters, open records) carries over.
   [...MEMBER_FILTERS, "#searchBox", "#auditSearch", "#auditCategory", "#auditActor", "#auditFrom", "#auditTo", "#registrationSearch", "#userSearch"].forEach((s) => { $(s).value = ""; });
+  $("#workerFilter").closest("label").hidden = isHidden("isWorker");
   $("#sortFilter").value = "newest";
   $("#genderFilterWrap").hidden = role.femaleOnly; // sisters' coordinators only see female members anyway
   $$(".search-clear").forEach((b) => { b.hidden = true; });
@@ -244,24 +247,27 @@ function openCentre(id) {
 
 // ---- Views ------------------------------------------------------------------------
 function greeting() { const hour = new Date().getHours(); return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"; }
-const VIEWS = {"Overview": "#overviewView", "Members": "#directoryView", "Registrations": "#registrationsView", "Fellowship centres": "#centresView", "Reports": "#reportsView", "Users": "#usersView", "Audit log": "#auditView"};
+const VIEWS = {"Overview": "#overviewView", "Members": "#directoryView", "Registrations": "#registrationsView", "Fellowship centres": "#centresView", "Reports": "#reportsView", "Users": "#usersView", "Roles": "#rolesView", "Audit log": "#auditView"};
+const VIEW_PERMISSION = {"Registrations": "registrations.approve", "Reports": "reports.export", "Users": "users.manage", "Roles": "roles.manage", "Audit log": "audit.view"};
+const ADMIN_VIEWS = ["Users", "Roles", "Audit log"];
 const showView = guard(async (view, {logFilter = false} = {}) => {
-  if ((view === "Users" || view === "Audit log") && !isAdmin()) return;
+  if (VIEW_PERMISSION[view] && !can(VIEW_PERMISSION[view])) return;
   const changed = view !== state.view;
   state.view = view;
   $("#crumb").textContent = view;
   $("#pageTitle").textContent = view === "Overview" ? `${greeting()}, ${state.user.fullName.split(" ")[0]}` : view;
-  const subtitles = {"Overview": isRegional() ? "Here’s what’s happening across your fellowship centres." : `Here’s what’s happening at ${state.user.centreName}.`, "Members": "Browse member information within your authorised access.", "Registrations": isRegional() ? "Approve people who registered online for any fellowship centre." : `Approve people who registered online for ${state.user.centreName}.`, "Fellowship centres": "Your fellowship centres and their membership.", "Reports": "Download membership reports as CSV files.", "Users": "Manage who can sign in and what they can see.", "Audit log": "A tamper-evident record of every action taken on this system."};
+  const subtitles = {"Overview": isRegional() ? "Here’s what’s happening across your fellowship centres." : `Here’s what’s happening at ${state.user.centreName}.`, "Members": "Browse member information within your authorised access.", "Registrations": isRegional() ? "Approve people who registered online for any fellowship centre." : `Approve people who registered online for ${state.user.centreName}.`, "Fellowship centres": "Your fellowship centres and their membership.", "Reports": "Download membership reports as CSV files.", "Users": "Manage who can sign in and what they can see.", "Roles": "Define what each role can do and which member details it can see.", "Audit log": "A tamper-evident record of every action taken on this system."};
   $("#subtitle").textContent = subtitles[view];
   Object.entries(VIEWS).forEach(([name, selector]) => { $(selector).hidden = name !== view; });
-  $(".heading-actions").hidden = view === "Users" || view === "Audit log";
+  $(".heading-actions").hidden = ADMIN_VIEWS.includes(view);
   $$(".nav-item").forEach((button) => button.classList.toggle("nav-active", button.dataset.view === view));
   closeMenu();
   if (changed) { window.scrollTo({top: 0}); if (view !== "Audit log") track("nav.view", {view}); }
   if (view === "Overview") await Promise.all([loadStats(), loadRecent()]);
   if (view === "Members") await Promise.all([loadMembers({logFilter}), state.stats ? null : loadStats()]);
-  if (view === "Fellowship centres") await Promise.all([loadStats(), isAdmin() ? loadCentres() : null]);
+  if (view === "Fellowship centres") await Promise.all([loadStats(), can("centres.manage") ? loadCentres() : null]);
   if (view === "Users") await loadUsers();
+  if (view === "Roles") await loadRoles();
   if (view === "Registrations") await Promise.all([loadRegistrations(), loadStats()]);
   if (view === "Audit log") { state.auditPage = 1; await loadAuditMeta(); await loadAudit({open: changed}); }
 });
@@ -278,7 +284,7 @@ function displayValue(f, value) {
   return value;
 }
 function detailSections(data) {
-  return STEPS.slice(0, REVIEW).map((step, index) => ({index, heading: step.heading, rows: step.fields.filter((f) => f.key && f.type !== "checkbox" && S.fieldShown(f, data)).map((f) => ({f, label: S.groupLabel(f), value: displayValue(f, data[f.key])}))}));
+  return STEPS.slice(0, REVIEW).map((step, index) => ({index, heading: step.heading, rows: step.fields.filter((f) => f.key && f.type !== "checkbox" && !isHidden(f.key) && S.fieldShown(f, data)).map((f) => ({f, label: S.groupLabel(f), value: displayValue(f, data[f.key])}))}));
 }
 const openMember = guard(async (id) => {
   const member = await api(`/api/members/${id}`);
@@ -287,14 +293,16 @@ const openMember = guard(async (id) => {
   $("#profileAvatar").className = `avatar avatar-large ${toneFor(member.id)}`;
   $("#profileAvatar").textContent = member.initials;
   $("#profileTitle").textContent = member.name;
-  $("#profileRole").textContent = `${member.role} · ${member.course} · ${member.centre}`;
+  $("#profileRole").textContent = [member.role, member.course, member.centre].filter(Boolean).join(" · ");
   $("#profileStatus").className = `status-badge ${statusClass(member.status)}`;
   $("#profileStatus").innerHTML = `<i></i>${esc(member.status)}`;
   $("#profileBody").innerHTML = detailSections(member).map((section) => {
     const filled = section.rows.filter((row) => row.value && !["firstName", "surname", "otherNames"].includes(row.f.key));
     return filled.length ? `<div class="profile-section"><h3>${esc(section.heading)}</h3><div class="detail-grid">${filled.map((row) => `<div class="detail-cell${row.f.wide || row.f.type === "textarea" ? " wide" : ""}"><small>${esc(row.label)}</small><strong>${esc(row.value)}</strong></div>`).join("")}</div></div>` : "";
-  }).join("");
+  }).join("") + (R.hiddenFields(state.user).size ? `<p class="restricted-note">Some details are hidden for your role.</p>` : "");
   $("#profileUpdated").textContent = `Last updated ${formatTime(member.updatedAt)}`;
+  $("#editMember").hidden = !can("members.edit");
+  $("#removeMember").hidden = !can("members.remove");
   $("#profileActivity").innerHTML = "";
   $("#modalBackdrop").hidden = false;
   $("#closeModal").focus();
@@ -315,7 +323,14 @@ const removeMember = guard(async () => {
 const wiz = {step: 0, reached: 0, mode: "add", member: null, dirty: false, saving: false};
 // Fields that show or hide other fields (e.g. member type, worker), so changes to them re-check the form.
 const CONDITION_KEYS = new Set(FIELDS.flatMap((f) => Object.keys(f.when || {})));
-function fieldHtml(f) {
+// A group heading is left out when the user's role can't see any field under it.
+function groupHidden(step, group) {
+  const fields = step.fields.slice(step.fields.indexOf(group) + 1);
+  const end = fields.findIndex((f) => f.group);
+  return (end < 0 ? fields : fields.slice(0, end)).filter((f) => f.type !== "checkbox").every((f) => isHidden(f.key));
+}
+function fieldHtml(f, step) {
+  if (f.group && groupHidden(step, f)) return "";
   if (f.group) return `<div class="field-group field-wide"><h4>${esc(f.group)}</h4>${f.help ? `<p>${esc(f.help)}</p>` : ""}</div>`;
   const id = `f-${f.key}`;
   const describedBy = [f.help && `h-${f.key}`, `e-${f.key}`].filter(Boolean).join(" ");
@@ -336,15 +351,17 @@ function fieldHtml(f) {
   } else {
     control = `<input type="${f.type || "text"}" ${common}${f.inputmode ? ` inputmode="${f.inputmode}"` : f.type === "tel" ? ` inputmode="tel"` : ""} maxlength="${f.maxLength || 200}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}${f.max ? ` max="${f.max()}"` : ""}>`;
   }
-  return `<div class="field${f.wide ? " field-wide" : ""}" data-field="${f.key}">${label}${control}${f.help ? `<small class="help" id="h-${f.key}">${esc(f.help)}</small>` : ""}<small class="error" id="e-${f.key}" aria-live="polite"></small></div>`;
+  // Details hidden for this role stay in the form (so the conditions and copying still work) but are never shown or sent.
+  const restricted = isHidden(f.key) || (f.key === "kinSameAsParent" && ["parentName", "kinName"].some(isHidden));
+  return `<div class="field${f.wide ? " field-wide" : ""}${restricted ? " field-restricted" : ""}" data-field="${f.key}">${label}${control}${f.help ? `<small class="help" id="h-${f.key}">${esc(f.help)}</small>` : ""}<small class="error" id="e-${f.key}" aria-live="polite"></small></div>`;
 }
 function buildForm() {
-  $("#wizardBody").innerHTML = STEPS.map((step, index) => `<section class="wizard-step" data-step="${index}" hidden aria-labelledby="sh-${step.id}"><div class="step-intro"><h3 id="sh-${step.id}" tabindex="-1">${esc(step.heading)}</h3><p>${esc(step.intro)}</p>${index < REVIEW && step.fields.some((f) => f.required) ? `<p class="req-note">Fields marked <span class="req">*</span> are required.</p>` : ""}</div>${index === REVIEW ? `<div id="reviewBody"></div>` : `<div class="form-grid">${step.fields.map(fieldHtml).join("")}</div>`}</section>`).join("");
+  $("#wizardBody").innerHTML = STEPS.map((step, index) => `<section class="wizard-step" data-step="${index}" hidden aria-labelledby="sh-${step.id}"><div class="step-intro"><h3 id="sh-${step.id}" tabindex="-1">${esc(step.heading)}</h3><p>${esc(step.intro)}</p>${index < REVIEW && step.fields.some((f) => f.required) ? `<p class="req-note">Fields marked <span class="req">*</span> are required.</p>` : ""}</div>${index === REVIEW ? `<div id="reviewBody"></div>` : `<div class="form-grid">${step.fields.map((f) => fieldHtml(f, step)).join("")}</div>`}</section>`).join("");
   $("#stepper").innerHTML = STEPS.map((step, index) => `<li><button type="button" class="step-btn" data-goto="${index}" aria-label="Step ${index + 1}: ${esc(step.heading)}"><span class="step-num">${index + 1}</span><span class="step-name">${esc(step.title)}</span></button></li>`).join("");
 }
 function readForm() {
   const form = $("#memberForm"); const data = {};
-  FIELDS.forEach((f) => { const el = form.elements[f.key]; if (!el) return; data[f.key] = f.type === "checkbox" ? el.checked : String(el.value ?? "").trim(); });
+  FIELDS.forEach((f) => { const el = form.elements[f.key]; if (!el || isHidden(f.key)) return; data[f.key] = f.type === "checkbox" ? el.checked : String(el.value ?? "").trim(); });
   return data;
 }
 function writeForm(data) {
@@ -405,7 +422,7 @@ function validateStep(index) {
     return ok ? true : "consent";
   }
   const data = readForm(); let first = null;
-  STEPS[index].fields.filter((f) => f.key).forEach((f) => { const message = fieldError(f, data); showFieldError(f.key, message); if (message && !first) first = f.key; });
+  STEPS[index].fields.filter((f) => f.key && !isHidden(f.key)).forEach((f) => { const message = fieldError(f, data); showFieldError(f.key, message); if (message && !first) first = f.key; });
   return first || true;
 }
 function focusField(key) {
@@ -543,7 +560,7 @@ function renderRegistrations() {
   const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
   state.registrationPage = Math.min(state.registrationPage, pages);
   const shown = found.slice((state.registrationPage - 1) * PER_PAGE, state.registrationPage * PER_PAGE);
-  $("#registrationRows").innerHTML = shown.map((m) => `<tr data-registration="${m.id}"><td class="cell-main"><div class="member-cell"><div class="avatar ${toneFor(m.id)}">${esc(m.initials)}</div><span><strong>${highlight(m.name, words)}</strong><small>${highlight(m.course, words)}${m.role === "Student" ? ` · ${esc(m.level)}` : ""}</small></span></div></td><td data-label="Fellowship centre">${highlight(m.centre, words)}<small class="cell-sub">${esc(state.centres.find((c) => c.id === m.centreId)?.institutionShort || "")}</small></td><td data-label="Phone"><a href="tel:${esc(m.phone.replace(/\s/g, ""))}">${highlight(m.phone, words)}</a></td><td data-label="Registered">${esc(formatTime(m.createdAt))}</td><td class="user-actions"><button class="text-link" data-registration-action="view">View</button><button class="text-link" data-registration-action="approve">Approve</button><button class="text-link danger-link" data-registration-action="reject">Reject</button></td></tr>`).join("");
+  $("#registrationRows").innerHTML = shown.map((m) => `<tr data-registration="${m.id}"><td class="cell-main"><div class="member-cell"><div class="avatar ${toneFor(m.id)}">${esc(m.initials)}</div><span><strong>${highlight(m.name, words)}</strong><small>${highlight(m.course, words)}${m.role === "Student" ? ` · ${esc(m.level)}` : ""}</small></span></div></td><td data-label="Fellowship centre">${highlight(m.centre, words)}<small class="cell-sub">${esc(state.centres.find((c) => c.id === m.centreId)?.institutionShort || "")}</small></td><td data-label="Phone">${m.phone ? `<a href="tel:${esc(m.phone.replace(/\s/g, ""))}">${highlight(m.phone, words)}</a>` : `<span class="cell-sub">${isHidden("phone") ? "Hidden" : "—"}</span>`}</td><td data-label="Registered">${esc(formatTime(m.createdAt))}</td><td class="user-actions"><button class="text-link" data-registration-action="view">View</button><button class="text-link" data-registration-action="approve">Approve</button><button class="text-link danger-link" data-registration-action="reject">Reject</button></td></tr>`).join("");
   $("#registrationsEmpty").hidden = registrations.length > 0;
   $("#registrationsNoMatch").hidden = !registrations.length || found.length > 0;
   $("#registrationSearch").closest(".search-row").hidden = registrations.length === 0;
@@ -583,16 +600,17 @@ async function loadCentres() {
 function renderCentresView() {
   const stats = state.stats; if (!stats) return;
   const statFor = (id) => stats.centres.find((c) => c.id === id) || {total: 0, staff: 0};
-  const institutions = isAdmin() && centreAdmin ? centreAdmin.institutions
+  const manage = can("centres.manage");
+  const institutions = manage && centreAdmin ? centreAdmin.institutions
     : [...new Map(allowedCentres().map((c) => [c.institutionId, {id: c.institutionId, name: c.institution, shortName: c.institutionShort, code: c.institutionCode}])).values()];
   $("#centresView").innerHTML = institutions.map((inst) => {
     const list = allowedCentres().filter((c) => c.institutionId === inst.id);
     const total = list.reduce((sum, c) => sum + statFor(c.id).total, 0);
     const cards = list.map((c, i) => {
       const s = statFor(c.id), pastors = centreAdmin?.centres.find((x) => x.id === c.id)?.pastors;
-      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${isAdmin() ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">Rename</button><button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button></span>` : ""}</div></div>`;
+      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${manage ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">Rename</button><button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button></span>` : ""}</div></div>`;
     }).join("");
-    return `<section class="institution-group"><header class="institution-head"><div><div class="panel-kicker">${esc(inst.shortName)}</div><h2>${esc(inst.name)}</h2><p>${plural(list.length, "fellowship centre")} · ${plural(total, "member")}</p></div>${isAdmin() ? `<button class="button button-secondary" data-add-centre="${inst.id}">＋ Add centre</button>` : ""}</header><div class="centre-cards">${cards || `<p class="institution-empty">No fellowship centres yet.</p>`}</div></section>`;
+    return `<section class="institution-group"><header class="institution-head"><div><div class="panel-kicker">${esc(inst.shortName)}</div><h2>${esc(inst.name)}</h2><p>${plural(list.length, "fellowship centre")} · ${plural(total, "member")}</p></div>${manage ? `<button class="button button-secondary" data-add-centre="${inst.id}">＋ Add centre</button>` : ""}</header><div class="centre-cards">${cards || `<p class="institution-empty">No fellowship centres yet.</p>`}</div></section>`;
   }).join("");
   $$("#centresView [data-centre]").forEach((button) => { button.onclick = () => openCentre(Number(button.dataset.centre)); });
 }
@@ -640,25 +658,25 @@ const centreAction = guard(async (event) => {
   toast(`${centre.name} was removed.`);
 });
 
-// ---- Users (regional admin) ---------------------------------------------------------------
-const ROLE_LABELS = Object.fromEntries(Object.entries(R.ROLES).map(([key, info]) => [key, info.label]));
-let users = [];
+// ---- Users (anyone whose role can manage accounts) --------------------------------------------
+let users = [], roles = [];
 let editingUser = null;
 async function loadUsers() {
-  ({items: users} = await api("/api/users"));
+  const [userList, roleList] = await Promise.all([api("/api/users"), api("/api/roles")]);
+  users = userList.items; roles = roleList.items;
   renderUsers();
 }
 function renderUsers() {
   const words = searchWords($("#userSearch").value);
   const centreOf = (u) => centreLabel(state.centres.find((c) => c.id === u.centreId)) || "All centres";
-  const found = users.filter((u) => matches([u.fullName, u.email, ROLE_LABELS[u.role], centreOf(u)].join(" "), words));
+  const found = users.filter((u) => matches([u.fullName, u.email, u.roleLabel, centreOf(u)].join(" "), words));
   const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
   state.userPage = Math.min(state.userPage, pages);
   $("#userRows").innerHTML = found.slice((state.userPage - 1) * PER_PAGE, state.userPage * PER_PAGE).map((u) => {
     const locked = u.lockedUntil && new Date(u.lockedUntil) > new Date();
     const status = !u.isActive ? ["Deactivated", "status-inactive"] : locked ? ["Locked", "status-new"] : u.mustChangePassword ? ["Awaiting first sign-in", "status-new"] : ["Active", "status-active"];
     const self = u.id === state.user.id;
-    return `<tr data-user="${u.id}"><td class="cell-main"><div class="member-cell"><div class="avatar ${toneFor(u.email.length)}">${esc(u.fullName.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase())}</div><span><strong>${highlight(u.fullName, words)}${self ? " (you)" : ""}</strong><small>${highlight(u.email, words)}</small></span></div></td><td data-label="Role">${highlight(ROLE_LABELS[u.role], words)}</td><td data-label="Centre">${highlight(centreOf(u), words)}</td><td data-label="Status"><span class="status-badge ${status[1]}"><i></i>${status[0]}</span></td><td data-label="Last sign-in">${u.lastLoginAt ? esc(formatTime(u.lastLoginAt)) : "Never"}</td><td class="user-actions"><button class="text-link" data-user-action="edit">Edit</button><button class="text-link" data-user-action="reset">Reset password</button>${locked ? `<button class="text-link" data-user-action="unlock">Unlock</button>` : ""}${self ? "" : `<button class="text-link ${u.isActive ? "danger-link" : ""}" data-user-action="${u.isActive ? "deactivate" : "activate"}">${u.isActive ? "Deactivate" : "Reactivate"}</button>`}</td></tr>`;
+    return `<tr data-user="${u.id}"><td class="cell-main"><div class="member-cell"><div class="avatar ${toneFor(u.email.length)}">${esc(u.fullName.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase())}</div><span><strong>${highlight(u.fullName, words)}${self ? " (you)" : ""}</strong><small>${highlight(u.email, words)}</small></span></div></td><td data-label="Role">${highlight(u.roleLabel, words)}</td><td data-label="Centre">${highlight(centreOf(u), words)}</td><td data-label="Status"><span class="status-badge ${status[1]}"><i></i>${status[0]}</span></td><td data-label="Last sign-in">${u.lastLoginAt ? esc(formatTime(u.lastLoginAt)) : "Never"}</td><td class="user-actions">${u.canManage ? `<button class="text-link" data-user-action="edit">Edit</button><button class="text-link" data-user-action="reset">Reset password</button>${locked ? `<button class="text-link" data-user-action="unlock">Unlock</button>` : ""}${self ? "" : `<button class="text-link ${u.isActive ? "danger-link" : ""}" data-user-action="${u.isActive ? "deactivate" : "activate"}">${u.isActive ? "Deactivate" : "Reactivate"}</button>`}` : `<span class="cell-sub">Managed by a higher role</span>`}</td></tr>`;
   }).join("");
   $("#usersNoMatch").hidden = found.length > 0;
   renderPager($("#usersPager"), {page: state.userPage, total: found.length, noun: found.length === 1 ? "account" : "accounts", onPage: (n) => { state.userPage = n; renderUsers(); scrollToList("#usersView"); }});
@@ -670,11 +688,15 @@ function openUserForm(user = null) {
   $("#userFormTitle").textContent = user ? user.fullName : "Add a user";
   $("#userSave").textContent = user ? "Save changes" : "Create account";
   $("#u-centreId").innerHTML = centreOptions("Select a fellowship centre");
-  $("#u-roles").innerHTML = Object.entries(R.ROLES).map(([key, info]) => `<label class="choice"><input type="radio" name="role" value="${key}"><span>${esc(info.label)}</span></label>`).join("");
+  // Someone who looks after one centre can only give accounts for that centre.
+  if (!isRegional()) [...$("#u-centreId").options].forEach((o) => { if (o.value && Number(o.value) !== state.user.centreId) o.remove(); });
+  // Only roles this user may give out (never more access than their own).
+  const offered = roles.filter((r) => r.assignable || r.code === user?.role);
+  $("#u-roles").innerHTML = offered.map((r) => `<label class="choice"><input type="radio" name="role" value="${esc(r.code)}"><span>${esc(r.label)}</span></label>`).join("");
   form.elements.fullName.value = user?.fullName || "";
   form.elements.email.value = user?.email || "";
   form.elements.email.disabled = !!user;
-  form.elements.role.value = user?.role || "campus_pastor";
+  form.elements.role.value = user?.role || (offered.find((r) => r.code === "campus_pastor") || offered.find((r) => !r.system) || offered[0])?.code || "";
   form.elements.centreId.value = user?.centreId || "";
   ["fullName", "email", "role", "centreId"].forEach((k) => setError(`#ue-${k}`, ""));
   $("#userFormError").hidden = true;
@@ -683,15 +705,16 @@ function openUserForm(user = null) {
   $("#userBackdrop").hidden = false;
   form.elements.fullName.focus();
 }
+const roleByCode = (code) => roles.find((r) => r.code === code);
 function updateUserRole() {
-  const role = $("#userForm").elements.role.value;
+  const role = roleByCode($("#userForm").elements.role.value);
   $('[data-field="centreId"]').hidden = !R.needsCentre(role);
-  $("#roleHelp").textContent = R.ROLES[role]?.help || "";
+  $("#roleHelp").textContent = role ? [role.description, role.hiddenFields.length ? `Can’t see: ${role.hiddenFields.map(fieldName).join(", ")}.` : ""].filter(Boolean).join(" ") : "";
 }
 const saveUser = guard(async (event) => {
   event.preventDefault();
   const form = $("#userForm");
-  const body = {fullName: form.elements.fullName.value.trim(), role: form.elements.role.value, centreId: R.needsCentre(form.elements.role.value) ? Number(form.elements.centreId.value) || null : null};
+  const body = {fullName: form.elements.fullName.value.trim(), role: form.elements.role.value, centreId: R.needsCentre(roleByCode(form.elements.role.value)) ? Number(form.elements.centreId.value) || null : null};
   if (!editingUser) body.email = form.elements.email.value.trim();
   ["fullName", "email", "role", "centreId"].forEach((k) => setError(`#ue-${k}`, ""));
   try {
@@ -730,7 +753,81 @@ const userAction = guard(async (event) => {
   toast(action === "unlock" ? `${result.user.fullName} can sign in again.` : `${result.user.fullName} was ${action === "activate" ? "reactivated" : "deactivated"}.`);
 });
 
-// ---- Audit log (regional admin) -------------------------------------------------------------
+// ---- Roles & access (super admin) -------------------------------------------------------------
+const fieldName = (key) => { const f = FIELDS.find((x) => x.key === key); return f ? S.groupLabel(f) : key; };
+const HIDEABLE = R.hideable(FIELDS);
+let editingRole = null;
+async function loadRoles() {
+  ({items: roles} = await api("/api/roles"));
+  renderRoles();
+}
+function renderRoles() {
+  const permissionName = (key) => R.PERMISSIONS.find((p) => p.key === key)?.label || key;
+  $("#roleList").innerHTML = roles.map((r) => {
+    const perms = r.system ? ["Everything, including defining roles"] : r.permissions.map(permissionName);
+    const scope = `${r.regional ? "Every centre" : "One fellowship centre"}${r.femaleOnly ? " · female members only" : ""}`;
+    const hidden = r.hiddenFields.length ? `<p class="role-hidden"><strong>Can’t see:</strong> ${esc(r.hiddenFields.map(fieldName).join(", "))}</p>` : `<p class="role-hidden role-hidden-none">Sees every member detail</p>`;
+    return `<article class="role-card${r.system ? " role-card-system" : ""}" data-role="${esc(r.code)}"><header><div><h3>${esc(r.label)}${r.system ? ` <span class="role-tag">Fixed</span>` : ""}</h3><p>${esc(r.description || "")}</p></div><span class="role-count">${plural(r.users, "account")}</span></header><p class="role-scope">${esc(scope)}</p><ul class="role-perms">${perms.length ? perms.map((p) => `<li>${esc(p)}</li>`).join("") : `<li class="role-perm-none">View members only</li>`}</ul>${hidden}${r.system ? "" : `<footer><button class="text-link" data-role-action="edit">Edit role</button></footer>`}</article>`;
+  }).join("");
+}
+function openRoleForm(role = null) {
+  editingRole = role;
+  const form = $("#roleForm"); form.reset();
+  $("#roleFormKicker").textContent = role ? "EDIT ROLE" : "NEW ROLE";
+  $("#roleFormTitle").textContent = role ? role.label : "Create a role";
+  $("#roleSave").textContent = role ? "Save role" : "Create role";
+  $("#roleDelete").hidden = !role;
+  $("#rolePermissions").innerHTML = R.PERMISSIONS.filter((p) => !p.superOnly).map((p) => `<label class="check"><input type="checkbox" name="permission" value="${p.key}"${role?.permissions.includes(p.key) ? " checked" : ""}><span>${esc(p.label)}</span></label>`).join("");
+  $("#roleFields").innerHTML = STEPS.slice(0, REVIEW).map((step) => {
+    const fields = HIDEABLE.filter((f) => step.fields.includes(f));
+    return fields.length ? `<div class="role-field-group"><h4>${esc(step.heading)}</h4><div class="check-grid">${fields.map((f) => `<label class="check"><input type="checkbox" name="visibleField" value="${f.key}"${role?.hiddenFields.includes(f.key) ? "" : " checked"}><span>${esc(S.groupLabel(f))}</span></label>`).join("")}</div></div>` : "";
+  }).join("");
+  form.elements.label.value = role?.label || "";
+  form.elements.description.value = role?.description || "";
+  form.querySelector(`[name="regional"][value="${role?.regional ? "yes" : "no"}"]`).checked = true;
+  form.elements.femaleOnly.checked = !!role?.femaleOnly;
+  setError("#re-label", "");
+  $("#roleFormError").hidden = true;
+  closeModals(true);
+  $("#roleBackdrop").hidden = false;
+  form.elements.label.focus();
+}
+const saveRole = guard(async (event) => {
+  event.preventDefault();
+  const form = $("#roleForm");
+  const checked = (name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
+  const visible = checked("visibleField");
+  const body = {label: form.elements.label.value.trim(), description: form.elements.description.value.trim(), regional: form.querySelector('[name="regional"]:checked')?.value === "yes", femaleOnly: form.elements.femaleOnly.checked, permissions: checked("permission"), hiddenFields: HIDEABLE.map((f) => f.key).filter((key) => !visible.includes(key))};
+  setError("#re-label", "");
+  try {
+    const {role} = editingRole ? await api(`/api/roles/${editingRole.code}`, {method: "PATCH", body}) : await api("/api/roles", {method: "POST", body});
+    closeModals(true);
+    await loadRoles();
+    toast(editingRole ? `${role.label} was updated. Accounts with this role get the new access straight away.` : `${role.label} was created. Assign it to accounts under Users.`);
+  } catch (error) {
+    if (error.data?.errors?.label) setError("#re-label", error.data.errors.label);
+    $("#roleFormError").textContent = error.message; $("#roleFormError").hidden = false;
+  }
+});
+const deleteRole = guard(async () => {
+  const role = editingRole; if (!role) return;
+  if (!confirm(`Remove the role ${role.label}? This is only possible if no account has it.`)) return;
+  try { await api(`/api/roles/${role.code}`, {method: "DELETE"}); }
+  catch (error) { $("#roleFormError").textContent = error.message; $("#roleFormError").hidden = false; return; }
+  closeModals(true);
+  await loadRoles();
+  toast(`${role.label} was removed.`);
+});
+$("#addRole").addEventListener("click", () => openRoleForm());
+$("#roleList").addEventListener("click", (event) => { const button = event.target.closest("[data-role-action]"); if (button) openRoleForm(roles.find((r) => r.code === button.closest("[data-role]").dataset.role)); });
+$("#roleForm").addEventListener("submit", saveRole);
+$("#roleDelete").addEventListener("click", deleteRole);
+$("#roleForm").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-fields]"); if (!button) return;
+  $$('#roleFields [name="visibleField"]').forEach((input) => { input.checked = button.dataset.fields === "all"; });
+});
+
+// ---- Audit log -----------------------------------------------------------------------------
 let auditRequest = 0, auditItems = [];
 async function loadAuditMeta() {
   const {items, categories} = await api("/api/audit/actors");

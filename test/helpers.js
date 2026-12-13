@@ -1,6 +1,7 @@
 // Tests run against a real MariaDB/MySQL database (docker compose up -d db) named dlcf_test.
 process.env.DATABASE_URL ||= "mysql://dlcf:dlcf@127.0.0.1:3307/dlcf_test";
 process.env.LOG_REQUESTS = "false";
+process.env.LOGINS_PER_15_MINUTES = "200"; // the suite signs in many test accounts from one address
 process.env.COOKIE_SECURE = "false";
 
 const request = require("supertest");

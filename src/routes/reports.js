@@ -4,6 +4,7 @@ const audit = require("../audit");
 const { centres, fromRow, recentMonths } = require("../members");
 const { FIELDS, groupLabel, todayISO } = require("../../public/member-schema.js");
 const { sendCsv } = require("../csv");
+const { hiddenFields } = require("../../public/roles.js");
 
 const router = express.Router();
 const { scopeWhere, visibleCentres } = require("../scope");
@@ -13,7 +14,8 @@ router.get("/members.csv", async (req, res) => {
   const { where, params } = scope(req);
   const { rows } = await query(`SELECT * FROM members WHERE deleted_at IS NULL AND approval = 'approved' AND ${where} ORDER BY centre_id, surname, first_name`, params);
   const list = await centres();
-  const columns = FIELDS.filter((f) => f.type !== "checkbox");
+  const hidden = hiddenFields(req.user);
+  const columns = FIELDS.filter((f) => f.type !== "checkbox" && !hidden.has(f.key));
   const members = rows.map((row) => fromRow(row, list));
   await audit.log(audit.contextFrom(req), "export.csv", { details: { report: "the member directory", rows: members.length } });
   sendCsv(res, `dlcf-ondo-members-${todayISO()}.csv`, [

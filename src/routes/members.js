@@ -4,6 +4,9 @@ const audit = require("../audit");
 const { centres, formOptions, fromRow, toColumns, diff, snapshot, target, clean, recentMonths, memberRow } = require("../members");
 const { phoneDigits } = require("../../public/member-schema.js");
 const { scopeWhere, outOfScope, visibleCentres, roleOf } = require("../scope");
+const { requirePermission } = require("../auth");
+const { hiddenFields } = require("../../public/roles.js");
+const { redactMember, redactEntry } = require("../roles");
 
 const router = express.Router();
 // Users are always limited to their scope (own centre unless regional; female only for sisters' coordinators),
@@ -31,7 +34,10 @@ async function loadMember(req, res, client = null, lock = false) {
 }
 
 // Fields a search looks in. Every word typed must match one of them (or the centre name, or the phone digits).
-const SEARCHED = "concat_ws(' ', first_name, other_names, surname, faculty, department, programme, level, position, staff_department, state_code, ppa, phone, whatsapp, email, unit, state_of_origin, home_church)";
+// Details the user's role may not see are left out, so a search can't reveal them.
+const SEARCHED_KEYS = ["firstName", "otherNames", "surname", "faculty", "department", "programme", "level", "position", "staffDepartment", "stateCode", "ppa", "phone", "whatsapp", "email", "unit", "stateOfOrigin", "homeChurch"];
+const toColumn = (key) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+const searched = (user) => { const hidden = hiddenFields(user); return `concat_ws(' ', ${SEARCHED_KEYS.filter((k) => !hidden.has(k)).map(toColumn).join(", ")})`; };
 const FILTERS = { role: ["Student", "Staff", "Corps member"], gender: ["Male", "Female"], status: ["New member", "Active", "Inactive", "Graduated"], isWorker: ["Yes", "No"] };
 const COLUMNS = { role: "role", gender: "gender", status: "status", isWorker: "is_worker" };
 const SORTS = { newest: "created_at DESC, id DESC", oldest: "created_at ASC, id ASC", name: "surname ASC, first_name ASC, id ASC" };
@@ -44,14 +50,16 @@ router.get("/", async (req, res) => {
   const q = String(req.query.q || "").trim().replace(/\s+/g, " ").slice(0, 100);
   // A query that looks like a phone number ("0803 123 4567") is one search term; otherwise each word is.
   const words = /^[\d\s+()-]{7,}$/.test(q) ? [q] : q.split(" ").filter(Boolean).slice(0, 6);
+  const hidden = hiddenFields(req.user);
   words.forEach((word) => {
     params.push(like(word));
-    const n = params.length, alternatives = [`${SEARCHED} LIKE $${n}`, `centre_id IN (SELECT id FROM centres WHERE name LIKE $${n})`];
+    const n = params.length, alternatives = [`${searched(req.user)} LIKE $${n}`, `centre_id IN (SELECT id FROM centres WHERE name LIKE $${n})`];
     const digits = phoneDigits(word).replace(/^\+?234/, "0");
-    if (/^\+?\d{4,}$/.test(phoneDigits(word))) { params.push(like(digits)); alternatives.push(`${NORMALISED_PHONE} LIKE $${params.length}`); }
+    if (!hidden.has("phone") && /^\+?\d{4,}$/.test(phoneDigits(word))) { params.push(like(digits)); alternatives.push(`${NORMALISED_PHONE} LIKE $${params.length}`); }
     where.push(`(${alternatives.join(" OR ")})`);
   });
   Object.entries(FILTERS).forEach(([key, allowed]) => {
+    if (hidden.has(key)) return;
     const value = String(req.query[key] || "");
     if (allowed.includes(value)) { params.push(value); where.push(`${COLUMNS[key]} = $${params.length}`); }
   });
@@ -68,7 +76,7 @@ router.get("/", async (req, res) => {
   const ctx = audit.contextFrom(req);
   if (q && offset === 0) await audit.log(ctx, "directory.search", { details: { query: q, results: total } });
   if (centreId && roleOf(req.user).regional && offset === 0 && req.query.logFilter === "1") await audit.log(ctx, "directory.filter", { details: { centre: list.find((c) => c.id === centreId)?.name || `centre ${centreId}` } });
-  res.json({ items: rows.map((row) => fromRow(row, list)), total });
+  res.json({ items: rows.map((row) => redactMember(req.user, fromRow(row, list))), total });
 });
 
 
@@ -94,7 +102,7 @@ const NORMALISED_PHONE = `CASE WHEN ${STRIPPED_PHONE} LIKE '+234%' THEN CONCAT('
   WHEN ${STRIPPED_PHONE} LIKE '234%' THEN CONCAT('0', SUBSTRING(${STRIPPED_PHONE}, 4)) ELSE ${STRIPPED_PHONE} END`;
 
 // Warns about likely duplicates before saving. Campus pastors don't see names from other centres.
-router.post("/duplicates", async (req, res) => {
+router.post("/duplicates", requirePermission("members.add", "members.edit"), async (req, res) => {
   const phone = phoneDigits(req.body?.phone).replace(/^\+?234/, "0");
   const email = String(req.body?.email || "").trim().toLowerCase();
   const excludeId = Number(req.body?.excludeId) || 0;
@@ -115,11 +123,11 @@ router.post("/duplicates", async (req, res) => {
 });
 
 // Registrations from the public page waiting for approval, within the user's scope.
-router.get("/pending", async (req, res) => {
+router.get("/pending", requirePermission("registrations.approve"), async (req, res) => {
   const params = [];
   const { rows } = await query(`SELECT * FROM members WHERE deleted_at IS NULL AND approval = 'pending' AND ${scopeClause(req, params)} ORDER BY created_at, id`, params);
   const list = await centres();
-  res.json({ items: rows.map((row) => fromRow(row, list)) });
+  res.json({ items: rows.map((row) => redactMember(req.user, fromRow(row, list))) });
 });
 
 async function decide(req, res, decision) {
@@ -138,13 +146,13 @@ async function decide(req, res, decision) {
   });
   if (result) res.json({ ok: true, name: result.name, centre: result.centre });
 }
-router.post("/:id/approve", (req, res) => decide(req, res, "approve"));
-router.post("/:id/reject", (req, res) => decide(req, res, "reject"));
+router.post("/:id/approve", requirePermission("registrations.approve"), (req, res) => decide(req, res, "approve"));
+router.post("/:id/reject", requirePermission("registrations.approve"), (req, res) => decide(req, res, "reject"));
 
 router.get("/:id", async (req, res) => {
   const member = await loadMember(req, res); if (!member) return;
   await audit.log(audit.contextFrom(req), "member.view", { target: target(member) });
-  res.json(member);
+  res.json(redactMember(req.user, member));
 });
 
 router.get("/:id/history", async (req, res) => {
@@ -152,13 +160,20 @@ router.get("/:id/history", async (req, res) => {
   const { rows } = await query(
     `SELECT seq, ts, actor_name, actor_email, action, target_label, details FROM audit_log
       WHERE target_type = 'member' AND target_id = $1 AND action <> 'member.view' ORDER BY seq DESC LIMIT 20`, [String(member.id)]);
-  res.json({ items: rows.map(audit.rowToEntry) });
+  res.json({ items: rows.map((row) => redactEntry(req.user, audit.rowToEntry(row))) });
 });
 
-async function cleanFor(req, res, body) {
+// before: the stored member when editing. Details the user's role can't see aren't taken from the request:
+// an edit keeps the stored values, and a new member starts with them blank (not required of this user).
+async function cleanFor(req, res, body, before = null) {
   const list = await centres();
   const role = roleOf(req.user);
-  const { data, errors } = clean(body, formOptions(visibleCentres(req.user, list)));
+  const hidden = hiddenFields(req.user);
+  const input = { ...(body || {}) };
+  hidden.forEach((key) => { input[key] = before ? before[key] : ""; });
+  const result = clean(input, formOptions(visibleCentres(req.user, list)));
+  const data = result.data;
+  const errors = Object.fromEntries(Object.entries(result.errors).filter(([key]) => before || !hidden.has(key)));
   if (role.femaleOnly && data.gender && data.gender !== "Female") errors.gender = "Sisters’ coordinators can only add or edit female members.";
   if (Object.keys(errors).length) {
     const elsewhere = list.some((c) => c.institution === body?.institution && c.name === body?.centre);
@@ -170,7 +185,7 @@ async function cleanFor(req, res, body) {
   return { data, centre: list.find((c) => c.institution === data.institution && c.name === data.centre) };
 }
 
-router.post("/", async (req, res) => {
+router.post("/", requirePermission("members.add"), async (req, res) => {
   const cleaned = await cleanFor(req, res, req.body); if (!cleaned) return;
   const { columns, values } = toColumns(cleaned.data, cleaned.centre.id);
   const member = await tx(async (client) => {
@@ -181,14 +196,14 @@ router.post("/", async (req, res) => {
     await audit.record(client, audit.contextFrom(req), "member.create", { target: target(created), details: { centre: created.centre, role: created.role } });
     return created;
   });
-  res.status(201).json(member);
+  res.status(201).json(redactMember(req.user, member));
 });
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", requirePermission("members.edit"), async (req, res) => {
   const result = await tx(async (client) => {
     // Check access to this member before looking at the submitted details.
     const before = await loadMember(req, res, client, true); if (!before) return null;
-    const cleaned = await cleanFor(req, res, req.body); if (!cleaned) return null;
+    const cleaned = await cleanFor(req, res, req.body, before); if (!cleaned) return null;
     // Optimistic concurrency: refuse to overwrite someone else's newer save.
     if (req.body.updatedAt && req.body.updatedAt !== before.updatedAt) {
       res.status(409).json({ error: "Someone else updated this member while you were editing. Reload to see their changes.", code: "CONFLICT" });
@@ -203,10 +218,10 @@ router.put("/:id", async (req, res) => {
     await audit.record(client, audit.contextFrom(req), "member.update", { target: target(after), details: { changes: diff(before, after) } });
     return after;
   });
-  if (result) res.json(result);
+  if (result) res.json(redactMember(req.user, result));
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", requirePermission("members.remove"), async (req, res) => {
   const removed = await tx(async (client) => {
     const member = await loadMember(req, res, client, true); if (!member) return null;
     await client.query("UPDATE members SET deleted_at = NOW(3), deleted_by = $1 WHERE id = $2", [req.user.id, member.id]);

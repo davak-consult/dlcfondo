@@ -3,6 +3,7 @@ const { query } = require("../db");
 const audit = require("../audit");
 const { categories, actionsIn, describe, category } = require("../../public/audit-actions.js");
 const { sendCsv } = require("../csv");
+const { redactEntry } = require("../roles");
 const { todayISO } = require("../../public/member-schema.js");
 
 const router = express.Router();
@@ -29,7 +30,7 @@ router.get("/", async (req, res) => {
     query(`SELECT ${FIELDS} FROM audit_log ${where} ORDER BY seq DESC LIMIT ${limit} OFFSET ${offset}`, params),
     query(`SELECT count(*) AS total FROM audit_log ${where}`, params)
   ]);
-  res.json({ items: rows.map(audit.rowToEntry), total });
+  res.json({ items: rows.map((row) => redactEntry(req.user, audit.rowToEntry(row))), total });
 });
 
 router.get("/actors", async (req, res) => {
@@ -48,7 +49,7 @@ router.get("/export.json", async (req, res) => {
   const { rows } = await query(`SELECT ${FIELDS} FROM audit_log ORDER BY seq`);
   const integrity = await audit.verify();
   res.set({ "Content-Disposition": `attachment; filename="dlcf-ondo-audit-${todayISO()}.json"`, "Cache-Control": "no-store" });
-  res.json({ exportedAt: new Date().toISOString(), exportedBy: req.user.email, integrity, hashing: "SHA-256 over canonical (sorted-key) JSON of [seq, ts, user_id, actor_email, actor_name, actor_role, actor_centre, ip, user_agent, action, target_type, target_id, target_label, details, prev_hash]", entries: rows.map(audit.rowToEntry) });
+  res.json({ exportedAt: new Date().toISOString(), exportedBy: req.user.email, integrity, hashing: "SHA-256 over canonical (sorted-key) JSON of [seq, ts, user_id, actor_email, actor_name, actor_role, actor_centre, ip, user_agent, action, target_type, target_id, target_label, details, prev_hash]", entries: rows.map((row) => redactEntry(req.user, audit.rowToEntry(row))) });
 });
 
 router.get("/export.csv", async (req, res) => {
@@ -56,7 +57,7 @@ router.get("/export.csv", async (req, res) => {
   const { rows } = await query(`SELECT ${FIELDS} FROM audit_log ORDER BY seq`);
   sendCsv(res, `dlcf-ondo-audit-${todayISO()}.csv`, [
     ["Entry", "Timestamp (UTC)", "Name", "Email", "Role", "Centre", "IP address", "Category", "Action", "Description", "Record type", "Record ID", "Record", "Details", "Previous hash", "Hash"],
-    ...rows.map(audit.rowToEntry).map((e) => [e.seq, e.ts, e.actor_name, e.actor_email, e.actor_role, e.actor_centre, e.ip, category(e), e.action, describe(e), e.target_type, e.target_id, e.target_label, JSON.stringify(e.details), e.prev_hash, e.hash])
+    ...rows.map((row) => redactEntry(req.user, audit.rowToEntry(row))).map((e) => [e.seq, e.ts, e.actor_name, e.actor_email, e.actor_role, e.actor_centre, e.ip, category(e), e.action, describe(e), e.target_type, e.target_id, e.target_label, JSON.stringify(e.details), e.prev_hash, e.hash])
   ]);
 });
 
