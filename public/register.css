@@ -1,12 +1,14 @@
 /* Public registration page: a guided, step-by-step form. */
 :root {
-  --brand: #3e4095; --brand-strong: #2f3180; --brand-deep: #23245c; --brand-soft: #eeeefa;
-  --accent: #f08a4b;
-  --ink: #15162b; --text: #34354d; --muted: #6e7087; --faint: #9a9cb0;
-  --line: #e3e4ee; --line-strong: #cfd1df; --surface: #fff; --canvas: #f7f7fb;
-  --danger: #c93a3a; --danger-soft: #fdf1f1; --success: #1f9d6b;
-  --radius: 12px; --shadow: 0 1px 2px #15162b0d, 0 8px 24px #15162b0f;
+  /* Same identity as the public site: ivory paper, indigo ink, apricot used sparingly. */
+  --brand: #3e4095; --brand-strong: #2f3180; --brand-deep: #15163a; --brand-soft: #efe8db;
+  --accent: #e9824a; --accent-soft: #f4b48a;
+  --ink: #1a1b3d; --text: #3b3c5c; --muted: #6d6a7c; --faint: #8f8b9c;
+  --line: #e2dacb; --line-strong: #cfc5b3; --surface: #fffdf8; --canvas: #f6f2ea;
+  --danger: #b83a3a; --danger-soft: #fbf0ee; --success: #2e7d5b;
+  --radius: 4px; --shadow: 0 1px 2px #1a1b3d0d, 0 8px 24px #1a1b3d0f;
   --font: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -213,3 +215,63 @@ input[type=date].input { padding-right: 12px; }
 .motto strong { font-size: 19px; font-weight: 800; letter-spacing: -.01em; line-height: 1.1; color: #fff; }
 .mobile-welcome .motto { padding: 11px 0; }
 .mobile-welcome .motto strong { font-size: 17px; }
+
+/* ---- Editorial identity (matches the public site) -------------------------------------------- */
+.brand { background: var(--brand-deep); gap: 32px; }
+.brand::after { content: ""; position: absolute; inset: auto -120px -120px auto; width: 360px; height: 360px; border-radius: 50%; border: 1px solid #ffffff10; box-shadow: 0 0 0 48px #ffffff05; pointer-events: none; }
+.logo { border-radius: 50%; box-shadow: none; }
+.brand-top strong { font-weight: 700; letter-spacing: .18em; font-size: 14px; }
+.brand-top span { font: 500 13px/1.3 var(--font); letter-spacing: .02em; letter-spacing: 0; }
+.brand .eyebrow, .mobile-welcome .eyebrow { color: var(--accent-soft); letter-spacing: .2em; font-weight: 600; }
+.brand h1 { font: 700 26px/1.2 var(--font); letter-spacing: -.025em; letter-spacing: -.01em; }
+.abc { border-left-color: #f4b48a55; }
+.abc b { font: 800 19px/1 var(--font); color: var(--accent-soft); color: var(--accent-soft); }
+.abc li { font-size: 15px; }
+.motto small { color: var(--accent-soft); font-weight: 600; }
+.motto strong { font: 700 17px/1.1 var(--font); letter-spacing: -.01em; letter-spacing: 0; }
+.steps button { border-radius: 2px; }
+.steps .current .num { color: var(--brand-deep); }
+.assurances svg { stroke: var(--accent-soft); }
+
+.step-kicker { color: var(--accent); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
+.step-head h2 { font: 700 clamp(24px, 2.4vw, 30px)/1.2 var(--font); letter-spacing: -.025em; letter-spacing: -.015em; }
+.group h3 { font: 700 17px/1.3 var(--font); }
+.review-card h3 { font: 700 15px/1.3 var(--font); }
+.review-card header { background: var(--brand-soft); }
+.review-card dt, .review-card dd { border-bottom-color: var(--line); }
+.done h2 { font: 700 30px/1.2 var(--font); letter-spacing: -.025em; letter-spacing: -.01em; }
+
+.input { border-width: 1px; border-radius: var(--radius); background-color: var(--surface); }
+.input:focus { border-color: var(--ink); box-shadow: 0 0 0 3px #1a1b3d1a; }
+.input[readonly], .input:disabled { background: var(--brand-soft); }
+.choice span { border-width: 1px; border-radius: var(--radius); }
+.choice input:checked + span { border-color: var(--ink); background: var(--brand-soft); color: var(--ink); }
+.choice input:checked + span::before { border-color: var(--ink); }
+.switch input:checked + .track { background: var(--ink); }
+.consent { border-width: 1px; }
+.consent input { accent-color: var(--ink); }
+
+.btn { border-radius: 0; height: 52px; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.btn-primary { background: var(--ink); box-shadow: none; }
+.btn-primary:hover { background: var(--brand); }
+.btn-ghost { background: transparent; border: 1px solid var(--ink); }
+.btn-ghost:hover { background: var(--ink); color: var(--canvas); }
+.progress span { background: var(--ink); }
+.actions { border-top-color: var(--line); }
+a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+a:hover { text-decoration-color: var(--ink); }
+.signin a { font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+@media (max-width: 960px) {
+  .mobile-head { background: var(--canvas); }
+  .mobile-head .logo { border-radius: 50%; box-shadow: none; }
+  .mobile-head strong { font: 700 15px/1.2 var(--font); }
+  .mobile-welcome { border-radius: 0; background: var(--brand-deep); }
+  .mobile-welcome h1 { font: 700 20px/1.25 var(--font); letter-spacing: -.02em; }
+  .actions { background: #f6f2eaeb; }
+}
+
+/* Text colours tuned for contrast (WCAG AA) */
+:root { --faint: #6d6a7c; --accent-text: #b4561f; }
+.step-kicker { color: var(--accent-text); }

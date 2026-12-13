@@ -21,8 +21,9 @@ function requestLogger(req, res, next) {
 const PUBLIC = path.join(__dirname, "..", "public");
 const fingerprint = (file) => crypto.createHash("sha256").update(fs.readFileSync(path.join(PUBLIC, file))).digest("hex").slice(0, 12);
 // Each page with its local script/stylesheet links stamped with ?v=<content hash>. Built once at start-up.
-const pages = Object.fromEntries(["home.html", "index.html", "register.html"].map((file) => [file,
-  fs.readFileSync(path.join(PUBLIC, file), "utf8").replace(/(src|href)="\.\/([\w./-]+\.(?:js|css))"/g, (_, attr, asset) => `${attr}="./${asset}?v=${fingerprint(asset)}"`)]));
+// The not-found page can be shown at any depth (/a/b/c), so its links start from the site root.
+const pages = Object.fromEntries(["home.html", "index.html", "register.html", "404.html"].map((file) => [file,
+  fs.readFileSync(path.join(PUBLIC, file), "utf8").replace(/(src|href)="\.\/([\w./-]+\.(?:js|css))"/g, (_, attr, asset) => `${attr}="${file === "404.html" ? "/" : "./"}${asset}?v=${fingerprint(asset)}"`)]));
 
 function createApp() {
   const app = express();
@@ -30,8 +31,8 @@ function createApp() {
   app.set("trust proxy", config.trustProxy);
   app.use(helmet({
     contentSecurityPolicy: { directives: {
-      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"], imgSrc: ["'self'", "data:"], connectSrc: ["'self'"],
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"],
+      fontSrc: ["'self'"], imgSrc: ["'self'", "data:"], connectSrc: ["'self'"],
       formAction: ["'self'"], frameAncestors: ["'none'"], objectSrc: ["'none'"], baseUri: ["'self'"],
       upgradeInsecureRequests: config.cookieSecure ? [] : null
     } },
@@ -77,8 +78,16 @@ function createApp() {
   app.get("/dashboard", sendPage("index.html"));
   app.use(express.static(PUBLIC, {
     index: false,
-    setHeaders: (res) => res.set("Cache-Control", res.req.query.v ? "public, max-age=31536000, immutable" : "public, max-age=3600")
+    // Fingerprinted links (?v=…) and font files (named after their contents) never change, so they are cached for a year.
+    setHeaders: (res, file) => res.set("Cache-Control", res.req.query.v || file.includes(`${path.sep}fonts${path.sep}`) ? "public, max-age=31536000, immutable" : "public, max-age=3600")
   }));
+
+  // Anything else: a proper "not found" page for people, JSON for everything else.
+  app.use((req, res) => {
+    res.status(404);
+    if (["GET", "HEAD"].includes(req.method) && req.accepts(["html", "json"]) === "html") return res.set("Cache-Control", "no-cache").type("html").send(pages["404.html"]);
+    res.json({ error: "Not found." });
+  });
 
   // Errors: details go to the server log, never to the browser.
   app.use((error, req, res, next) => {
