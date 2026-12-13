@@ -114,6 +114,8 @@ p { margin: 0; }
 .week { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
 .week li { display: grid; grid-template-columns: 11em 1fr; gap: 24px; padding: 30px 0; border-bottom: 1px solid var(--rule); }
 .day { font-size: 12px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--indigo); padding-top: 9px; }
+.day time { display: block; margin-top: 6px; font: italic 500 22px/1.1 var(--serif); letter-spacing: 0; text-transform: none; color: var(--ink); }
+.aside a { color: inherit; }
 .week h3 { font: 600 30px/1.15 var(--serif); margin-bottom: 6px; }
 .week p { color: var(--muted); }
 
