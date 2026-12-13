@@ -703,6 +703,31 @@ describe("roles and access", () => {
     assert.equal(refused.status, 400, JSON.stringify(refused.body));
     assert.match(refused.body.error, /don’t look after/);
   });
+
+  test("a fellowship admin can set the map location of their own centres only", async () => {
+    const role = await superAdmin.post("/api/roles").send({ label: "Centre admin with maps", regional: false, permissions: ["centres.map"] });
+    assert.equal(role.status, 201);
+    await h.createUser({ email: "mapper@dlcf.test", role: role.body.role.code, centreIds: [1] });
+    const mapper = await h.signedIn("mapper@dlcf.test");
+    const link = "https://maps.app.goo.gl/7MtV2N8UwVomzgkK9";
+    const set = await mapper.patch("/api/centres/1").send({ mapUrl: link });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    assert.equal(set.body.centre.mapUrl, link);
+    assert.equal((await mapper.patch("/api/centres/2").send({ mapUrl: link })).status, 403, "not someone else's centre");
+    const centre = set.body.centre;
+    assert.equal((await mapper.patch("/api/centres/1").send({ name: "Renamed", mapUrl: link })).status, 403, "can't rename");
+    assert.equal((await mapper.patch("/api/centres/1").send({ name: centre.name, mapUrl: "" })).status, 200, "sending the unchanged name is fine");
+    assert.equal((await mapper.post("/api/centres").send({ institutionId: 1, name: "New one" })).status, 403);
+    assert.equal((await mapper.delete("/api/centres/1")).status, 403);
+    assert.equal((await mapper.get("/api/centres")).status, 200);
+
+    // "Add, rename and remove" on a role limited to selected centres still can't reshape the region.
+    const local = await superAdmin.post("/api/roles").send({ label: "Local centre manager", regional: false, permissions: ["centres.manage"] });
+    await h.createUser({ email: "localmgr@dlcf.test", role: local.body.role.code, centreIds: [1] });
+    const manager = await h.signedIn("localmgr@dlcf.test");
+    assert.equal((await manager.post("/api/centres").send({ institutionId: 1, name: "Elsewhere" })).status, 403);
+    assert.equal((await manager.patch("/api/centres/2").send({ name: "Taken over" })).status, 403);
+  });
 });
 
 describe("audit log", () => {

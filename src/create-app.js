@@ -57,7 +57,7 @@ function createApp() {
   api.use("/events", auth.requireAuth, require("./routes/events"));
   api.use("/users", auth.requireAuth, auth.requirePermission("users.manage"), require("./routes/users"));
   api.use("/roles", auth.requireAuth, auth.requirePermission("roles.manage", "users.manage"), require("./routes/roles"));
-  api.use("/centres", auth.requireAuth, auth.requirePermission("centres.manage"), require("./routes/centres"));
+  api.use("/centres", auth.requireAuth, auth.requirePermission("centres.manage", "centres.map"), require("./routes/centres"));
   api.use("/audit", auth.requireAuth, auth.requirePermission("audit.view"), require("./routes/audit"));
   api.use((req, res) => res.status(404).json({ error: "Not found." }));
   app.use("/api", api);

@@ -1,10 +1,18 @@
-// Fellowship centres under each institution (regional admin only).
+// Fellowship centres under each institution. Adding and removing centres needs "centres.manage" on a role
+// covering every centre. Renaming needs "centres.manage"; setting a map location needs "centres.manage" or
+// "centres.map". Someone who looks after selected centres can only change those centres.
 const express = require("express");
+const { forbid } = require("../auth");
+const { can, roleOf } = require("../../public/roles.js");
 const { query, tx } = require("../db");
 const audit = require("../audit");
 const { centres, clearCentreCache, institutionList } = require("../members");
 
 const router = express.Router();
+const regionWide = (req) => roleOf(req.user).regional;
+const ownCentre = (req, id) => regionWide(req) || req.user.centreIds.includes(id);
+// Adding and removing centres changes the shape of the whole region.
+const requireRegionalManage = (req, res, next) => can(req.user, "centres.manage") && regionWide(req) ? next() : forbid(req, res, "centres.manage");
 const target = (centre) => ({ type: "centre", id: centre.id, label: centre.name });
 
 function cleanName(value) {
@@ -43,7 +51,7 @@ router.get("/", async (req, res) => {
   });
 });
 
-router.post("/", async (req, res) => {
+router.post("/", requireRegionalManage, async (req, res) => {
   const institution = (await institutionList()).find((i) => i.id === Number(req.body?.institutionId));
   const { name, error } = cleanName(req.body?.name);
   const map = cleanMapUrl(req.body?.mapUrl);
@@ -67,6 +75,11 @@ router.post("/", async (req, res) => {
 router.patch("/:id", async (req, res) => {
   const before = (await centres()).find((c) => c.id === Number(req.params.id));
   if (!before) return res.status(404).json({ error: "Centre not found." });
+  if (!ownCentre(req, before.id)) return forbid(req, res, "centres.map");
+  // Someone who may only set map locations can't rename the centre.
+  if (!can(req.user, "centres.manage") && req.body?.name !== undefined && String(req.body.name).trim().replace(/\s+/g, " ") !== before.name) {
+    return res.status(403).json({ error: "Your role can set the centre’s map location but not rename it.", code: "FORBIDDEN" });
+  }
   // Either detail may be sent on its own; whatever isn't sent stays as it is.
   const { name, error } = req.body?.name === undefined ? { name: before.name } : cleanName(req.body.name);
   const map = req.body?.mapUrl === undefined ? { mapUrl: before.mapUrl } : cleanMapUrl(req.body.mapUrl);
@@ -84,7 +97,7 @@ router.patch("/:id", async (req, res) => {
 });
 
 // Only centres nobody has ever been assigned to can be removed, so records and history stay intact.
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", requireRegionalManage, async (req, res) => {
   const centre = (await centres()).find((c) => c.id === Number(req.params.id));
   if (!centre) return res.status(404).json({ error: "Centre not found." });
   const result = await tx(async (client) => {

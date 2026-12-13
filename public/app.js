@@ -266,7 +266,7 @@ const showView = guard(async (view, {logFilter = false} = {}) => {
   if (changed) { window.scrollTo({top: 0}); if (view !== "Audit log") track("nav.view", {view}); }
   if (view === "Overview") await Promise.all([loadStats(), loadRecent()]);
   if (view === "Members") await Promise.all([loadMembers({logFilter}), state.stats ? null : loadStats()]);
-  if (view === "Fellowship centres") await Promise.all([loadStats(), can("centres.manage") ? loadCentres() : null]);
+  if (view === "Fellowship centres") await Promise.all([loadStats(), canEditCentres() ? loadCentres() : null]);
   if (view === "Users") await loadUsers();
   if (view === "Roles") await loadRoles();
   if (view === "Registrations") await Promise.all([loadRegistrations(), loadStats()]);
@@ -590,7 +590,9 @@ $("#copyRegisterLink").addEventListener("click", async () => {
 });
 
 // ---- Fellowship centres ---------------------------------------------------------------------
-let centreAdmin = null; // {institutions, centres with member/pastor counts}, loaded for the regional admin
+let centreAdmin = null; // {institutions, centres with member/pastor counts}, loaded for anyone who can change centres
+const canEditCentres = () => can("centres.manage") || can("centres.map");
+const canShapeRegion = () => can("centres.manage") && isRegional();   // add and remove centres
 let editingCentre = null;
 async function loadCentres() {
   centreAdmin = await api("/api/centres");
@@ -601,7 +603,7 @@ async function loadCentres() {
 function renderCentresView() {
   const stats = state.stats; if (!stats) return;
   const statFor = (id) => stats.centres.find((c) => c.id === id) || {total: 0, staff: 0};
-  const manage = can("centres.manage");
+  const manage = canShapeRegion(), edit = canEditCentres();
   const institutions = manage && centreAdmin ? centreAdmin.institutions
     : [...new Map(allowedCentres().map((c) => [c.institutionId, {id: c.institutionId, name: c.institution, shortName: c.institutionShort, code: c.institutionCode}])).values()];
   $("#centresView").innerHTML = institutions.map((inst) => {
@@ -609,7 +611,7 @@ function renderCentresView() {
     const total = list.reduce((sum, c) => sum + statFor(c.id).total, 0);
     const cards = list.map((c, i) => {
       const s = statFor(c.id), pastors = centreAdmin?.centres.find((x) => x.id === c.id)?.pastors;
-      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${c.mapUrl ? `<a class="text-link" href="${esc(c.mapUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>` : ""}${manage ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">Edit</button><button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button></span>` : ""}</div></div>`;
+      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${c.mapUrl ? `<a class="text-link" href="${esc(c.mapUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>` : ""}${edit ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">${can("centres.manage") ? "Edit" : c.mapUrl ? "Change location" : "Set location"}</button>${manage ? `<button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button>` : ""}</span>` : ""}</div></div>`;
     }).join("");
     return `<section class="institution-group"><header class="institution-head"><div><div class="panel-kicker">${esc(inst.shortName)}</div><h2>${esc(inst.name)}</h2><p>${plural(list.length, "fellowship centre")} · ${plural(total, "member")}</p></div>${manage ? `<button class="button button-secondary" data-add-centre="${inst.id}">＋ Add centre</button>` : ""}</header><div class="centre-cards">${cards || `<p class="institution-empty">No fellowship centres yet.</p>`}</div></section>`;
   }).join("");
@@ -625,12 +627,13 @@ function openCentreForm({institutionId, centre = null}) {
   form.elements.institutionId.value = centre?.institutionId || institutionId;
   form.elements.institutionId.disabled = !!centre;
   form.elements.name.value = centre?.name || "";
+  form.elements.name.disabled = !can("centres.manage");   // a map-location-only role can't rename
   form.elements.mapUrl.value = centre?.mapUrl || "";
   ["institutionId", "name", "mapUrl"].forEach((k) => setError(`#ce-${k}`, ""));
   $("#centreFormError").hidden = true;
   closeModals(true);
   $("#centreBackdrop").hidden = false;
-  form.elements.name.focus();
+  (form.elements.name.disabled ? form.elements.mapUrl : form.elements.name).focus();
 }
 const saveCentre = guard(async (event) => {
   event.preventDefault();
@@ -638,7 +641,7 @@ const saveCentre = guard(async (event) => {
   const body = {name: form.elements.name.value.trim(), mapUrl: form.elements.mapUrl.value.trim(), institutionId: Number(form.elements.institutionId.value)};
   ["institutionId", "name", "mapUrl"].forEach((k) => setError(`#ce-${k}`, ""));
   try {
-    const {centre} = editingCentre ? await api(`/api/centres/${editingCentre.id}`, {method: "PATCH", body: {name: body.name, mapUrl: body.mapUrl}}) : await api("/api/centres", {method: "POST", body});
+    const {centre} = editingCentre ? await api(`/api/centres/${editingCentre.id}`, {method: "PATCH", body: can("centres.manage") ? {name: body.name, mapUrl: body.mapUrl} : {mapUrl: body.mapUrl}}) : await api("/api/centres", {method: "POST", body});
     closeModals(true);
     await Promise.all([loadCentres(), loadStats()]);
     toast(editingCentre ? `${centre.name} was updated.` : `${centre.name} was added. You can now assign a campus pastor to it under Users.`);

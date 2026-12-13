@@ -17,6 +17,7 @@
     {key: "members.remove", label: "Remove members", group: "Members"},
     {key: "registrations.approve", label: "Approve or reject online registrations", group: "Members"},
     {key: "reports.export", label: "Download reports (CSV)", group: "Members"},
+    {key: "centres.map", label: "Set the Google Maps location of their centres", group: "Members"},
     {key: "centres.manage", label: "Add, rename and remove fellowship centres", group: "Administration"},
     {key: "users.manage", label: "Create user accounts and assign roles", group: "Administration"},
     {key: "audit.view", label: "View and export the audit log", group: "Administration"},
