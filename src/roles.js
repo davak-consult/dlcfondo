@@ -9,12 +9,12 @@ function toAccess(row, prefix = "") {
   const get = (column) => row[`${prefix}${column}`];
   return {
     code: prefix ? row.role : row.code, label: get("label"), description: get("description") ?? "",
-    regional: !!get("regional"), femaleOnly: !!get("female_only"),
+    regional: !!get("regional"), femaleOnly: !!get("female_only"), memberTypes: list(get("member_types")),
     permissions: list(get("permissions")), hiddenFields: list(get("hidden_fields")), system: !!get("is_system")
   };
 }
 // Columns to add to a users query (with "JOIN roles r ON r.code = u.role") so toUser can build user.access.
-const ROLE_COLUMNS = "r.label AS role_label, r.description AS role_description, r.regional AS role_regional, r.female_only AS role_female_only, r.permissions AS role_permissions, r.hidden_fields AS role_hidden_fields, r.is_system AS role_is_system";
+const ROLE_COLUMNS = "r.label AS role_label, r.description AS role_description, r.regional AS role_regional, r.female_only AS role_female_only, r.member_types AS role_member_types, r.permissions AS role_permissions, r.hidden_fields AS role_hidden_fields, r.is_system AS role_is_system";
 
 // Each role with its account count and, for roles that name their own centres, those centre ids.
 async function listRoles(run = query) {

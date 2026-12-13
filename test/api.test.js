@@ -731,6 +731,45 @@ describe("roles and access", () => {
     assert.match(refused.body.error, /don’t look after/);
   });
 
+  test("a role for students can be kept away from staff members entirely", async () => {
+    const created = await superAdmin.post("/api/roles").send({ label: "Student coordinator", regional: false, permissions: ["members.add", "members.edit", "registrations.approve", "reports.export"], memberTypes: ["Student", "Corps member"], centreIds: [2] });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual(created.body.role.memberTypes, ["Student", "Corps member"]);
+    assert.equal((await superAdmin.post("/api/roles").send({ label: "Sees nobody", regional: false, memberTypes: [] })).body.errors.memberTypes, "Tick at least one member type.");
+    const all = await superAdmin.post("/api/roles").send({ label: "Every type ticked", regional: false, memberTypes: ["Student", "Staff", "Corps member"] });
+    assert.deepEqual(all.body.role.memberTypes, [], "ticking every type means no limit");
+
+    const unimed = { institution: "University of Medical Sciences", centre: "UNIMED Centre" };
+    const staffer = (await superAdmin.post("/api/members").send(h.validMember({ ...unimed, role: "Staff", staffCategory: "Academic", staffDepartment: "Anatomy", position: "Lecturer I", residence: "", phone: "08077770001", firstName: "Hiddenstaff" }))).body.id;
+    const student = (await superAdmin.post("/api/members").send(h.validMember({ ...unimed, phone: "08077770002", firstName: "Visiblestudent" }))).body.id;
+    await h.createUser({ email: "studentcoord@dlcf.test", role: created.body.role.code, centreIds: [2] });
+    const coord = await h.signedIn("studentcoord@dlcf.test");
+
+    const items = (await coord.get("/api/members?limit=200")).body.items;
+    assert.ok(items.some((m) => m.id === student));
+    assert.ok(items.every((m) => m.role !== "Staff"), "no staff in the list");
+    assert.equal((await coord.get("/api/members?role=Staff")).body.items.length, 0);
+    assert.equal((await coord.get("/api/members?q=Hiddenstaff")).body.items.length, 0);
+    assert.equal((await coord.get("/api/members/stats")).body.staff, 0);
+    assert.equal((await coord.get(`/api/members/${staffer}`)).status, 404);
+    assert.equal((await h.lastAudit()).action, "access.denied");
+    assert.doesNotMatch((await coord.get("/api/reports/members.csv")).text, /Hiddenstaff/);
+
+    // They can't add a staff member or turn a student into one.
+    const added = await coord.post("/api/members").send(h.validMember({ ...unimed, role: "Staff", staffCategory: "Academic", staffDepartment: "Anatomy", position: "Lecturer I", residence: "", phone: "08077770003" }));
+    assert.equal(added.status, 400);
+    assert.ok(added.body.errors.role);
+    const record = (await coord.get(`/api/members/${student}`)).body;
+    assert.ok((await coord.put(`/api/members/${student}`).send({ ...record, role: "Staff", staffCategory: "Academic", staffDepartment: "Anatomy", position: "Lecturer I" })).body.errors.role);
+
+    // Staff registrations stay with those who can see staff.
+    const visitor = h.client();
+    await visitor.post("/api/public/register").send({ ...h.validMember({ ...unimed, role: "Staff", staffCategory: "Non-academic", staffDepartment: "Works", position: "Officer", residence: "", phone: "08077770004", firstName: "Pendingstaff" }), consent: true });
+    const pendingStaff = Number((await h.lastAudit()).target_id);
+    assert.ok(!(await coord.get("/api/members/pending")).body.items.some((m) => m.id === pendingStaff));
+    assert.equal((await coord.post(`/api/members/${pendingStaff}/approve`)).status, 404);
+  });
+
   test("a fellowship admin can set the map location of their own centres only", async () => {
     const role = await superAdmin.post("/api/roles").send({ label: "Centre admin with maps", regional: false, permissions: ["centres.map"] });
     assert.equal(role.status, 201);

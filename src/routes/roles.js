@@ -6,7 +6,7 @@ const { centres } = require("../members");
 const audit = require("../audit");
 const { requirePermission } = require("../auth");
 const { listRoles, getRole } = require("../roles");
-const { PERMISSIONS, GRANTABLE, hideable, canAssign } = require("../../public/roles.js");
+const { PERMISSIONS, GRANTABLE, MEMBER_TYPES, memberTypesOf, hideable, canAssign } = require("../../public/roles.js");
 const { FIELDS, groupLabel } = require("../../public/member-schema.js");
 
 const router = express.Router();
@@ -32,19 +32,23 @@ function validate(body, roles, known, current = null) {
   const pick = (value, allowed) => Array.isArray(value) ? [...new Set(value.filter((v) => allowed.includes(v)))] : [];
   const data = {
     label, description, regional: body?.regional === true, femaleOnly: body?.femaleOnly === true,
+    memberTypes: MEMBER_TYPES.filter((t) => pick(body?.memberTypes, MEMBER_TYPES).includes(t)),
     permissions: GRANTABLE.filter((p) => pick(body?.permissions, GRANTABLE).includes(p)),
     hiddenFields: HIDEABLE.filter((k) => pick(body?.hiddenFields, HIDEABLE).includes(k))
   };
   // Centres the role names itself. A role covering every centre needs none.
   const ids = Array.isArray(body?.centreIds) ? [...new Set(body.centreIds.map(Number))].sort((a, b) => a - b) : [];
   if (ids.some((id) => !known.some((c) => c.id === id))) errors.centreIds = "Choose centres from the list.";
+  // Ticking every type is the same as not limiting it.
+  if (Array.isArray(body?.memberTypes) && !data.memberTypes.length) errors.memberTypes = "Tick at least one member type.";
+  if (data.memberTypes.length === MEMBER_TYPES.length) data.memberTypes = [];
   data.centreIds = data.regional ? [] : ids;
   return { data, errors };
 }
 async function save(client, code, data) {
   await client.query(
-    "UPDATE roles SET label = $1, description = $2, regional = $3, female_only = $4, permissions = $5, hidden_fields = $6, updated_at = NOW(3) WHERE code = $7",
-    [data.label, data.description, data.regional, data.femaleOnly, JSON.stringify(data.permissions), JSON.stringify(data.hiddenFields), code]);
+    "UPDATE roles SET label = $1, description = $2, regional = $3, female_only = $4, member_types = $5, permissions = $6, hidden_fields = $7, updated_at = NOW(3) WHERE code = $8",
+    [data.label, data.description, data.regional, data.femaleOnly, JSON.stringify(data.memberTypes), JSON.stringify(data.permissions), JSON.stringify(data.hiddenFields), code]);
   await client.query("DELETE FROM role_centres WHERE role_code = $1", [code]);
   for (const id of data.centreIds) await client.query("INSERT INTO role_centres (role_code, centre_id) VALUES ($1, $2)", [code, id]);
   // Every account with a role that names its centres looks after exactly those centres.
@@ -56,6 +60,7 @@ async function save(client, code, data) {
     }
   }
 }
+const membersText = (role) => { const t = memberTypesOf(role); return `${t ? t.map((x) => x + "s").join(" and ") : "All members"}${role.femaleOnly ? ", female only" : ""}`; };
 const centreNames = (ids, list) => ids.map((id) => list.find((c) => c.id === id)?.name || `centre ${id}`).join(", ");
 const scopeText = (role, list) => role.regional ? "Every centre" : role.centreIds.length ? centreNames(role.centreIds, list) : "Selected centres for each account";
 
@@ -66,10 +71,10 @@ router.post("/", async (req, res) => {
   let code = slug(data.label);
   for (let n = 2; roles.some((r) => r.code === code); n++) code = `${slug(data.label).slice(0, 32)}_${n}`;
   await tx(async (client) => {
-    await client.query("INSERT INTO roles (code, label, permissions, hidden_fields) VALUES ($1, $2, '[]', '[]')", [code, data.label]);
+    await client.query("INSERT INTO roles (code, label, member_types, permissions, hidden_fields) VALUES ($1, $2, '[]', '[]', '[]')", [code, data.label]);
     await save(client, code, data);
     await audit.record(client, audit.contextFrom(req), "role.create", { target: target({ code, label: data.label }), details: {
-      scope: scopeText(data, known), members: data.femaleOnly ? "Female members only" : "All members",
+      scope: scopeText(data, known), members: membersText(data),
       permissions: data.permissions.map(permissionLabel), hidden: data.hiddenFields.map(fieldLabel)
     } });
   });
@@ -93,7 +98,7 @@ router.patch("/:code", async (req, res) => {
     const changes = [
       ["Name", before.label, data.label], ["Description", before.description, data.description],
       ["Centres", scopeText(before, known), scopeText(data, known)],
-      ["Members", before.femaleOnly ? "Female members only" : "All members", data.femaleOnly ? "Female members only" : "All members"],
+      ["Members", membersText(before), membersText(data)],
       ["Permissions", list(before.permissions.map(permissionLabel), "permissions"), list(data.permissions.map(permissionLabel), "permissions")],
       ["Hidden details", list(before.hiddenFields.map(fieldLabel), "hidden details"), list(data.hiddenFields.map(fieldLabel), "hidden details")]
     ].filter(([, from, to]) => from !== to).map(([label, from, to]) => ({ label, from, to }));

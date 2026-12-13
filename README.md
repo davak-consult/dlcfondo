@@ -5,7 +5,7 @@ A web app for Deeper Life Campus Fellowship, Ondo Region. It keeps member record
 Every account has one **role**. A role decides:
 
 - **Which centres** it covers: every centre in the region, or selected centres. A role limited to selected centres can name them itself (for example a general coordinator over 2nd Gate, Main Campus and Laje); everyone given that role then looks after exactly those centres, and changing the role's centres moves them all. If the role names no centres, each account is given its centres (one or several) on **Users**.
-- **Which members** it covers: everyone, or female members only (as for sisters’ coordinators).
+- **Which members** it covers: any mix of students, staff and corps members, optionally female members only (as for sisters’ coordinators). A role without staff (such as student general coordinators) never sees staff members: they are left out of its lists, searches, counts, reports and registrations, and it can't add a staff member or turn someone into one.
 - **What it can do:** add, edit or remove members, approve online registrations, download reports, set the Google Maps location of its centres, manage fellowship centres, manage user accounts, view the audit log. Setting a map location only reaches the centres the account looks after. Adding and removing centres needs a role that covers every centre; a role limited to selected centres can only rename its own.
 - **Which member details it can’t see**, for example date of birth or home address. Hidden details are left out of profiles, the directory, search, CSV reports, change history and the audit log. Editing a member never erases a detail the editor can’t see. Names, gender, centre, member type and status are always visible.
 

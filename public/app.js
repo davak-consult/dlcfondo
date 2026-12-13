@@ -117,9 +117,10 @@ function startApp(user, centres, session) {
   $$("[data-permission]").forEach((node) => { node.hidden = !can(node.dataset.permission); });
   // The centre filter is offered to anyone who looks after more than one centre.
   $$(".regional-only").forEach((node) => { node.hidden = !severalCentres(); });
-  $("#scopeBanner").hidden = role.regional && !role.femaleOnly && !R.hiddenFields(user).size;
+  const types = R.memberTypesOf(role);
+  $("#scopeBanner").hidden = role.regional && !role.femaleOnly && !types && !R.hiddenFields(user).size;
   const hiddenNote = R.hiddenFields(user).size ? " Some member details are hidden for your role." : "";
-  $("#scopeText").innerHTML = `<strong>${esc(where)}</strong> · You can see${can("members.add") ? " and add" : ""} ${role.femaleOnly ? "female members" : "members"}${role.regional ? " in every centre" : severalCentres() ? " of these centres only" : " of this centre only"}.${esc(hiddenNote)}`;
+  $("#scopeText").innerHTML = `<strong>${esc(where)}</strong> · You can see${can("members.add") ? " and add" : ""} ${role.femaleOnly ? "female " : ""}${types ? types.map((t) => t.toLowerCase() + "s").join(" and ") : "members"}${role.regional ? " in every centre" : severalCentres() ? " of these centres only" : " of this centre only"}.${esc(hiddenNote)}`;
   $("#schoolFilter").innerHTML = centreOptions(severalCentres() && !role.regional ? "All your centres" : "All centres", allowedCentres());
   $("#centresLabel").textContent = severalCentres() ? "YOUR CENTRES" : "YOUR CENTRE";
   // Nothing from a previous user's session (searches, filters, open records) carries over.
@@ -127,6 +128,9 @@ function startApp(user, centres, session) {
   $("#workerFilter").closest("label").hidden = isHidden("isWorker");
   $("#sortFilter").value = "newest";
   $("#genderFilterWrap").hidden = role.femaleOnly; // sisters' coordinators only see female members anyway
+  // The type filter only offers the member types this role covers.
+  $("#staffCount").closest(".stat-card").hidden = !!types && !types.includes("Staff");
+  $("#typeFilter").innerHTML = `<option value="">All types</option>${(types || R.MEMBER_TYPES).map((t) => `<option>${esc(t)}</option>`).join("")}`;
   $$(".search-clear").forEach((b) => { b.hidden = true; });
   $("#auditIntegrity").innerHTML = "";
   Object.assign(state, {view: "", centreFilter: "", memberPage: 1, auditPage: 1, registrationPage: 1, userPage: 1, stats: null, openMember: null});
@@ -379,7 +383,8 @@ function refreshCentreOptions(selected) {
 }
 // Shows only the member types that suit the chosen institution (e.g. Corpers Fellowship → Corps member).
 function updateRoleChoices(form, ctx) {
-  const allowed = S.optionsOf(S.FIELDS.find((f) => f.key === "role"), ctx, {institution: form.elements.institution.value});
+  const limit = R.memberTypesOf(R.roleOf(state.user));
+  const allowed = S.optionsOf(S.FIELDS.find((f) => f.key === "role"), ctx, {institution: form.elements.institution.value}).filter((t) => !limit || limit.includes(t));
   form.querySelectorAll('[name="role"]').forEach((input) => {
     const ok = allowed.includes(input.value);
     input.closest("label").hidden = !ok;
@@ -611,7 +616,7 @@ function renderCentresView() {
     const total = list.reduce((sum, c) => sum + statFor(c.id).total, 0);
     const cards = list.map((c, i) => {
       const s = statFor(c.id), pastors = centreAdmin?.centres.find((x) => x.id === c.id)?.pastors;
-      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${c.mapUrl ? `<a class="text-link" href="${esc(c.mapUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>` : ""}${edit ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">${can("centres.manage") ? "Edit" : c.mapUrl ? "Change location" : "Set location"}</button>${manage ? `<button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button>` : ""}</span>` : ""}</div></div>`;
+      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}${R.memberTypesOf(R.roleOf(state.user))?.includes("Staff") === false ? "" : `, ${fmt(s.staff)} staff`}`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${c.mapUrl ? `<a class="text-link" href="${esc(c.mapUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>` : ""}${edit ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">${can("centres.manage") ? "Edit" : c.mapUrl ? "Change location" : "Set location"}</button>${manage ? `<button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button>` : ""}</span>` : ""}</div></div>`;
     }).join("");
     return `<section class="institution-group"><header class="institution-head"><div><div class="panel-kicker">${esc(inst.shortName)}</div><h2>${esc(inst.name)}</h2><p>${plural(list.length, "fellowship centre")} · ${plural(total, "member")}</p></div>${manage ? `<button class="button button-secondary" data-add-centre="${inst.id}">＋ Add centre</button>` : ""}</header><div class="centre-cards">${cards || `<p class="institution-empty">No fellowship centres yet.</p>`}</div></section>`;
   }).join("");
@@ -777,7 +782,7 @@ function renderRoles() {
   const permissionName = (key) => R.PERMISSIONS.find((p) => p.key === key)?.label || key;
   $("#roleList").innerHTML = roles.map((r) => {
     const perms = r.system ? ["Everything, including defining roles"] : r.permissions.map(permissionName);
-    const scope = `${r.regional ? "Every centre" : r.centreIds?.length ? centreNames(r.centreIds) : "Selected centres for each account"}${r.femaleOnly ? " · female members only" : ""}`;
+    const scope = `${r.regional ? "Every centre" : r.centreIds?.length ? centreNames(r.centreIds) : "Selected centres for each account"}${R.memberTypesOf(r) ? ` · ${R.memberTypesOf(r).map((t) => t.toLowerCase() + "s").join(" and ")} only` : ""}${r.femaleOnly ? " · female members only" : ""}`;
     const hidden = r.hiddenFields.length ? `<p class="role-hidden"><strong>Can’t see:</strong> ${esc(r.hiddenFields.map(fieldName).join(", "))}</p>` : `<p class="role-hidden role-hidden-none">Sees every member detail</p>`;
     return `<article class="role-card${r.system ? " role-card-system" : ""}" data-role="${esc(r.code)}"><header><div><h3>${esc(r.label)}${r.system ? ` <span class="role-tag">Fixed</span>` : ""}</h3><p>${esc(r.description || "")}</p></div><span class="role-count">${plural(r.users, "account")}</span></header><p class="role-scope">${esc(scope)}</p><ul class="role-perms">${perms.length ? perms.map((p) => `<li>${esc(p)}</li>`).join("") : `<li class="role-perm-none">View members only</li>`}</ul>${hidden}${r.system ? "" : `<footer><button class="text-link" data-role-action="edit">Edit role</button></footer>`}</article>`;
   }).join("");
@@ -800,7 +805,9 @@ function openRoleForm(role = null) {
   $("#roleCentres").innerHTML = centreChecks(role?.centreIds || []);
   updateRoleScope();
   form.elements.femaleOnly.checked = !!role?.femaleOnly;
-  ["label", "centreIds"].forEach((k) => setError(`#re-${k}`, ""));
+  const types = R.memberTypesOf(role) || R.MEMBER_TYPES;
+  form.querySelectorAll('[name="memberTypes"]').forEach((input) => { input.checked = types.includes(input.value); });
+  ["label", "centreIds", "memberTypes"].forEach((k) => setError(`#re-${k}`, ""));
   $("#roleFormError").hidden = true;
   closeModals(true);
   $("#roleBackdrop").hidden = false;
@@ -815,16 +822,16 @@ const saveRole = guard(async (event) => {
   const form = $("#roleForm");
   const checked = (name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
   const visible = checked("visibleField");
-  const body = {label: form.elements.label.value.trim(), description: form.elements.description.value.trim(), regional: form.querySelector('[name="regional"]:checked')?.value === "yes", femaleOnly: form.elements.femaleOnly.checked, permissions: checked("permission"), hiddenFields: HIDEABLE.map((f) => f.key).filter((key) => !visible.includes(key))};
+  const body = {label: form.elements.label.value.trim(), description: form.elements.description.value.trim(), regional: form.querySelector('[name="regional"]:checked')?.value === "yes", femaleOnly: form.elements.femaleOnly.checked, memberTypes: checked("memberTypes"), permissions: checked("permission"), hiddenFields: HIDEABLE.map((f) => f.key).filter((key) => !visible.includes(key))};
   body.centreIds = body.regional ? [] : checked("centreIds").map(Number);
-  ["label", "centreIds"].forEach((k) => setError(`#re-${k}`, ""));
+  ["label", "centreIds", "memberTypes"].forEach((k) => setError(`#re-${k}`, ""));
   try {
     const {role} = editingRole ? await api(`/api/roles/${editingRole.code}`, {method: "PATCH", body}) : await api("/api/roles", {method: "POST", body});
     closeModals(true);
     await loadRoles();
     toast(editingRole ? `${role.label} was updated. Accounts with this role get the new access straight away.` : `${role.label} was created. Assign it to accounts under Users.`);
   } catch (error) {
-    ["label", "centreIds"].forEach((k) => { if (error.data?.errors?.[k]) setError(`#re-${k}`, error.data.errors[k]); });
+    ["label", "centreIds", "memberTypes"].forEach((k) => { if (error.data?.errors?.[k]) setError(`#re-${k}`, error.data.errors[k]); });
     $("#roleFormError").textContent = error.message; $("#roleFormError").hidden = false;
   }
 });

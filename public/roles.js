@@ -3,6 +3,7 @@
 // role's settings as user.access = {code, label, regional, femaleOnly, permissions, hiddenFields, system}.
 //   regional: sees every fellowship centre (otherwise only their own centre)
 //   femaleOnly: sees and manages female members only
+//   memberTypes: the member types it sees (Student, Staff, Corps member); empty means all of them
 //   permissions: what they may do beyond viewing members in their scope
 //   hiddenFields: member details they may not see (e.g. "dob")
 (function (root, factory) {
@@ -29,8 +30,11 @@
   const CORE_FIELDS = ["firstName", "surname", "otherNames", "gender", "institution", "centre", "role", "status"];
   const hideable = (fields) => fields.filter((f) => f.key && f.type !== "checkbox" && !CORE_FIELDS.includes(f.key));
 
-  const NO_ACCESS = {code: "", label: "No role", regional: false, femaleOnly: false, permissions: [], hiddenFields: [], system: false};
+  const NO_ACCESS = {code: "", label: "No role", regional: false, femaleOnly: false, memberTypes: [], permissions: [], hiddenFields: [], system: false};
   const roleOf = (user) => (user && user.access) || NO_ACCESS;
+  const MEMBER_TYPES = ["Student", "Staff", "Corps member"];
+  // The member types a role is limited to, or null if it sees every type.
+  const memberTypesOf = (role) => { const t = (role && role.memberTypes || []).filter((x) => MEMBER_TYPES.includes(x)); return t.length && t.length < MEMBER_TYPES.length ? t : null; };
   const isSuper = (user) => roleOf(user).code === SUPER;
   // The super admin always has every permission, including ones added after their role was saved.
   const can = (user, permission) => isSuper(user) || roleOf(user).permissions.includes(permission);
@@ -49,7 +53,8 @@
     return role.permissions.every((p) => mine.permissions.includes(p))
       && (mine.regional || !role.regional)
       && (!mine.femaleOnly || role.femaleOnly)
+      && (!memberTypesOf(mine) || (memberTypesOf(role) || MEMBER_TYPES).every((t) => memberTypesOf(mine).includes(t)))
       && [...hidden].every((key) => role.hiddenFields.includes(key));
   }
-  return {SUPER, PERMISSIONS, GRANTABLE, CORE_FIELDS, hideable, roleOf, isSuper, can, hiddenFields, needsCentre, canAssign};
+  return {SUPER, MEMBER_TYPES, memberTypesOf, PERMISSIONS, GRANTABLE, CORE_FIELDS, hideable, roleOf, isSuper, can, hiddenFields, needsCentre, canAssign};
 });

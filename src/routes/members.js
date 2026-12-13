@@ -5,7 +5,7 @@ const { centres, formOptions, fromRow, toColumns, diff, snapshot, target, clean,
 const { phoneDigits } = require("../../public/member-schema.js");
 const { scopeWhere, outOfScope, visibleCentres, roleOf } = require("../scope");
 const { requirePermission } = require("../auth");
-const { hiddenFields } = require("../../public/roles.js");
+const { hiddenFields, memberTypesOf } = require("../../public/roles.js");
 const { redactMember, redactEntry } = require("../roles");
 
 const router = express.Router();
@@ -23,7 +23,7 @@ async function loadMember(req, res, client = null, lock = false) {
   if (!Number.isSafeInteger(id) || id < 1) { res.status(404).json({ error: "Member not found." }); return null; }
   const run = client ? client.query.bind(client) : query;
   const { rows: [row] } = await run(`SELECT * FROM members WHERE id = $1 AND deleted_at IS NULL${lock ? " FOR UPDATE" : ""}`, [id]);
-  const reason = row && outOfScope(req.user, { centreId: row.centre_id, gender: row.gender });
+  const reason = row && outOfScope(req.user, { centreId: row.centre_id, gender: row.gender, role: row.role });
   if (reason) {
     await denied(req, `${reason} (member #${id})`, `member #${id}`);
     res.status(404).json({ error: "Member not found." });
@@ -175,10 +175,13 @@ async function cleanFor(req, res, body, before = null) {
   const data = result.data;
   const errors = Object.fromEntries(Object.entries(result.errors).filter(([key]) => before || !hidden.has(key)));
   if (role.femaleOnly && data.gender && data.gender !== "Female") errors.gender = "Sisters’ coordinators can only add or edit female members.";
+  const types = memberTypesOf(role);
+  if (types && data.role && !types.includes(data.role)) errors.role = `Your role can only add or edit ${types.map((t) => t.toLowerCase() + "s").join(" and ") || "no"} members.`;
   if (Object.keys(errors).length) {
     const elsewhere = list.some((c) => c.institution === body?.institution && c.name === body?.centre);
     if ((errors.institution || errors.centre) && !role.regional && elsewhere) await denied(req, `${role.label.toLowerCase()}s can only add members to their own centre`, "members");
     if (role.femaleOnly && data.gender === "Male") await denied(req, "sisters’ coordinators can only add or edit female members", "members");
+    if (types && data.role && !types.includes(data.role)) await denied(req, `${role.label.toLowerCase()} accounts can't add or edit ${data.role.toLowerCase()} members`, "members");
     res.status(400).json({ error: "Some details need attention.", errors });
     return null;
   }
