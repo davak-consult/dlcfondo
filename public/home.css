@@ -70,8 +70,6 @@ p { margin: 0; }
 .hero-strip picture { display: block; aspect-ratio: 4 / 3; overflow: hidden; background: var(--ink); }
 .hero-strip img { transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
 .hero-strip li:hover img { transform: scale(1.04); }
-.hero-strip figcaption { margin-top: 12px; font: 500 12px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
-.hero-strip figcaption i { font: italic 500 17px/1 var(--serif); letter-spacing: 0; text-transform: none; color: var(--apricot); margin-right: 6px; }
 .hero-strip li.reveal:nth-child(2) { transition-delay: .12s; }
 .hero-strip li.reveal:nth-child(3) { transition-delay: .24s; }
 /* opening motion: the portrait is uncovered from the bottom, the inset follows */
@@ -205,8 +203,6 @@ p { margin: 0; }
   .hero-inset { width: 40%; bottom: 52px; border-width: 6px; }
   .hero-strip { gap: 10px; }
   .hero-strip picture { aspect-ratio: 4 / 5; }
-  .hero-strip figcaption { font-size: 10px; letter-spacing: .1em; }
-  .hero-strip figcaption i { font-size: 14px; }
   .facts li, .week li { grid-template-columns: 1fr; gap: 6px; }
   .day { padding-top: 0; }
   .campuses { grid-template-columns: 1fr; }
