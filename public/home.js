@@ -20,6 +20,9 @@ onScroll();
 
 document.getElementById("year").textContent = new Date().getFullYear();
 
+// Opening: uncover the portrait once the page has painted.
+requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(".hero")?.classList.add("ready")));
+
 // Reveal sections once as they come into view.
 const revealed = document.querySelectorAll(".reveal");
 if ("IntersectionObserver" in window) {
