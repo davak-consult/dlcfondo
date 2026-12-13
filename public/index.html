@@ -182,6 +182,7 @@
     <div class="form-grid user-grid">
       <div class="field field-wide" data-field="institutionId"><label for="c-institutionId">Institution <span class="req">*</span></label><select id="c-institutionId" name="institutionId"></select><small class="error" id="ce-institutionId"></small></div>
       <div class="field field-wide" data-field="name"><label for="c-name">Centre name <span class="req">*</span></label><input id="c-name" name="name" maxlength="120" autocomplete="off"><small class="help">For example, FUTA Road Centre. Each name can be used once per institution.</small><small class="error" id="ce-name"></small></div>
+      <div class="field field-wide" data-field="mapUrl"><label for="c-mapUrl">Google Maps location</label><input id="c-mapUrl" name="mapUrl" type="url" inputmode="url" maxlength="500" autocomplete="off" placeholder="https://maps.app.goo.gl/…"><small class="help">Optional. In Google Maps, open the meeting place, tap <strong>Share</strong> and copy the link. It’s shown as directions on the public website.</small><small class="error" id="ce-mapUrl"></small></div>
     </div>
     <p class="form-error" id="centreFormError" hidden></p>
     <div class="form-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary" id="centreSave">Add centre</button></div>

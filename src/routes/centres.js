@@ -12,6 +12,21 @@ function cleanName(value) {
   return name.length >= 2 && name.length <= 120 ? { name } : { error: "Enter a centre name (2–120 characters)." };
 }
 const slug = (text) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "centre";
+// Only Google Maps links are accepted, since they are shown to the public as directions.
+function isGoogleMaps(url) {
+  const host = url.hostname, path = url.pathname;
+  if (host === "maps.app.goo.gl") return true;                                         // share links from the app
+  if (host === "goo.gl") return path.startsWith("/maps");                               // older short links
+  if (/^maps\.google\.[a-z.]+$/.test(host)) return true;                              // maps.google.com
+  return /^(www\.)?google\.[a-z.]+$/.test(host) && path.startsWith("/maps");           // google.com/maps/…
+}
+function cleanMapUrl(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return { mapUrl: "" };
+  let url; try { url = new URL(text); } catch { url = null; }
+  return url && url.protocol === "https:" && isGoogleMaps(url) && text.length <= 500
+    ? { mapUrl: url.href } : { error: "Paste a Google Maps link, e.g. https://maps.app.goo.gl/…" };
+}
 const duplicate = (res, name, institution) => res.status(400).json({ error: `${institution} already has a centre called “${name}”.`, errors: { name: `${institution} already has a centre with this name.` } });
 
 // Every institution with its centres, plus how many live members and active pastors each centre has.
@@ -31,7 +46,8 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const institution = (await institutionList()).find((i) => i.id === Number(req.body?.institutionId));
   const { name, error } = cleanName(req.body?.name);
-  const errors = { ...(!institution && { institutionId: "Choose an institution." }), ...(error && { name: error }) };
+  const map = cleanMapUrl(req.body?.mapUrl);
+  const errors = { ...(!institution && { institutionId: "Choose an institution." }), ...(error && { name: error }), ...(map.error && { mapUrl: map.error }) };
   if (Object.keys(errors).length) return res.status(400).json({ error: "Some details need attention.", errors });
   if ((await centres()).some((c) => c.institutionId === institution.id && c.name.toLowerCase() === name.toLowerCase())) return duplicate(res, name, institution.shortName);
   const taken = new Set((await query("SELECT code FROM centres")).rows.map((r) => r.code));
@@ -39,9 +55,9 @@ router.post("/", async (req, res) => {
   let code = base;
   for (let n = 2; taken.has(code); n++) code = `${base}-${n}`;
   const centre = await tx(async (client) => {
-    const { insertId } = await client.query("INSERT INTO centres (code, name, institution_id) VALUES ($1, $2, $3)", [code, name, institution.id]);
-    const created = { id: insertId, code, name, institutionId: institution.id, institution: institution.name };
-    await audit.record(client, audit.contextFrom(req), "centre.create", { target: target(created), details: { institution: institution.name } });
+    const { insertId } = await client.query("INSERT INTO centres (code, name, institution_id, map_url) VALUES ($1, $2, $3, $4)", [code, name, institution.id, map.mapUrl]);
+    const created = { id: insertId, code, name, mapUrl: map.mapUrl, institutionId: institution.id, institution: institution.name };
+    await audit.record(client, audit.contextFrom(req), "centre.create", { target: target(created), details: { institution: institution.name, ...(map.mapUrl && { mapUrl: map.mapUrl }) } });
     return created;
   });
   clearCentreCache();
@@ -51,15 +67,20 @@ router.post("/", async (req, res) => {
 router.patch("/:id", async (req, res) => {
   const before = (await centres()).find((c) => c.id === Number(req.params.id));
   if (!before) return res.status(404).json({ error: "Centre not found." });
-  const { name, error } = cleanName(req.body?.name);
-  if (error) return res.status(400).json({ error, errors: { name: error } });
+  // Either detail may be sent on its own; whatever isn't sent stays as it is.
+  const { name, error } = req.body?.name === undefined ? { name: before.name } : cleanName(req.body.name);
+  const map = req.body?.mapUrl === undefined ? { mapUrl: before.mapUrl } : cleanMapUrl(req.body.mapUrl);
+  if (error || map.error) return res.status(400).json({ error: error || map.error, errors: { ...(error && { name: error }), ...(map.error && { mapUrl: map.error }) } });
   if ((await centres()).some((c) => c.id !== before.id && c.institutionId === before.institutionId && c.name.toLowerCase() === name.toLowerCase())) return duplicate(res, name, before.institutionShort);
   await tx(async (client) => {
-    await client.query("UPDATE centres SET name = $1 WHERE id = $2", [name, before.id]);
-    await audit.record(client, audit.contextFrom(req), "centre.update", { target: target({ id: before.id, name }), details: { institution: before.institution, from: before.name, to: name } });
+    await client.query("UPDATE centres SET name = $1, map_url = $2 WHERE id = $3", [name, map.mapUrl, before.id]);
+    await audit.record(client, audit.contextFrom(req), "centre.update", { target: target({ id: before.id, name }), details: {
+      institution: before.institution, from: before.name, to: name,
+      ...(map.mapUrl !== before.mapUrl && { mapFrom: before.mapUrl, mapTo: map.mapUrl })
+    } });
   });
   clearCentreCache();
-  res.json({ centre: { ...before, name } });
+  res.json({ centre: { ...before, name, mapUrl: map.mapUrl } });
 });
 
 // Only centres nobody has ever been assigned to can be removed, so records and history stay intact.

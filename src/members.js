@@ -10,7 +10,7 @@ const DATE_FIELDS = new Set(STORED.filter((f) => f.type === "date").map((f) => f
 let centreCache = null;
 async function centres() {
   centreCache ||= (await query(
-    `SELECT c.id, c.code, c.name, i.id AS institutionId, i.name AS institution, i.short_name AS institutionShort, i.code AS institutionCode, i.kind AS institutionKind
+    `SELECT c.id, c.code, c.name, c.map_url AS mapUrl, i.id AS institutionId, i.name AS institution, i.short_name AS institutionShort, i.code AS institutionCode, i.kind AS institutionKind
        FROM centres c JOIN institutions i ON i.id = c.institution_id ORDER BY i.id, c.name`)).rows;
   return centreCache;
 }

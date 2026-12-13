@@ -15,8 +15,12 @@ const registerLimiter = rateLimit({
 });
 
 // Institutions and the fellowship centres under each (names only).
+// Institutions and the fellowship centres under each (names only), plus each centre's Google Maps link if it has one.
 router.get("/centres", async (req, res) => {
-  res.json(formOptions(await centres()));
+  const list = await centres();
+  const maps = {};
+  list.filter((c) => c.mapUrl).forEach((c) => { (maps[c.institution] ||= {})[c.name] = c.mapUrl; });
+  res.json({ ...formOptions(list), maps });
 });
 
 router.post("/register", registerLimiter, async (req, res) => {

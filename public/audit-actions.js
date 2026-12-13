@@ -20,7 +20,13 @@
     "role.update": ["Roles", "warning", (e) => `Changed the role ${who(e)} (${plural(e.details.changes.length, "change")})`],
     "role.delete": ["Roles", "warning", (e) => `Removed the role ${who(e)}`],
     "centre.create": ["Centres", "notice", (e) => `Added the fellowship centre ${who(e)} under ${e.details.institution}`],
-    "centre.update": ["Centres", "notice", (e) => `Renamed the fellowship centre “${e.details.from}” to “${e.details.to}”`],
+    "centre.update": ["Centres", "notice", (e) => {
+      const renamed = e.details.from !== e.details.to, mapped = e.details.mapFrom !== undefined;
+      const map = !mapped ? "" : e.details.mapTo ? (e.details.mapFrom ? "changed the map location" : "added a map location") : "removed the map location";
+      if (renamed && mapped) return `Renamed the fellowship centre “${e.details.from}” to “${e.details.to}” and ${map}`;
+      if (mapped) return `${map.charAt(0).toUpperCase()}${map.slice(1)} for ${e.details.to}`;
+      return `Renamed the fellowship centre “${e.details.from}” to “${e.details.to}”`;
+    }],
     "centre.delete": ["Centres", "warning", (e) => `Removed the fellowship centre ${who(e)} from ${e.details.institution}`],
     "nav.view": ["Navigation", "info", (e) => `Opened ${e.details.view}`],
     "member.view": ["Member", "info", (e) => `Viewed the profile of ${who(e)}`],

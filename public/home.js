@@ -38,7 +38,7 @@ if ("IntersectionObserver" in window) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 fetch("/api/public/centres", { headers: { Accept: "application/json" } })
   .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
-  .then(({ institutions = [], centres = {}, kinds = {} }) => {
+  .then(({ institutions = [], centres = {}, kinds = {}, maps = {} }) => {
     if (!institutions.length) return;
     const list = document.getElementById("campusList");
     list.replaceChildren(...institutions.map((name) => {
@@ -47,10 +47,29 @@ fetch("/api/public/centres", { headers: { Accept: "application/json" } })
       const title = document.createElement("h3");
       const detail = document.createElement("p");
       title.textContent = name;
-      detail.textContent = kinds[name] === "corpers"
-        ? "For corps members serving in the region"
-        : names.length > 1 ? `${plural(names.length, "fellowship centre")}: ${names.join(", ")}` : names[0] || "";
+      detail.textContent = kinds[name] === "corpers" ? "For corps members serving in the region" : plural(names.length, "fellowship centre");
       item.append(title, detail);
+      // Each centre by name, with directions where a map location has been set.
+      const centreList = document.createElement("ul");
+      centreList.className = "centre-names";
+      names.forEach((centre) => {
+        const row = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = centre;
+        row.append(label);
+        const link = (maps[name] || {})[centre];
+        if (link) {
+          const a = document.createElement("a");
+          a.href = link; a.target = "_blank"; a.rel = "noopener noreferrer";
+          a.className = "directions";
+          a.textContent = "Directions";
+          a.setAttribute("aria-label", `Directions to ${centre} on Google Maps`);
+          row.append(a);
+        }
+        centreList.append(row);
+      });
+      // The Corpers Fellowship has a single centre, so it's only listed when there are directions to show.
+      if (names.length && (kinds[name] !== "corpers" || centreList.querySelector("a"))) item.append(centreList);
       return item;
     }));
   })

@@ -126,11 +126,16 @@ p { margin: 0; }
 .section-ink .num { color: var(--apricot-soft); }
 .section-ink .aside { color: #a3a3c8; }
 .campuses { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); border-top: 1px solid #ffffff2e; position: relative; counter-reset: campus; }
-.campuses li { padding: 32px 40px 32px 0; border-bottom: 1px solid #ffffff1f; display: grid; grid-template-columns: 3em 1fr; column-gap: 16px; counter-increment: campus; }
-.campuses li:nth-child(even) { padding-left: 40px; padding-right: 0; border-left: 1px solid #ffffff1f; }
-.campuses li::before { content: counter(campus, upper-roman) "."; grid-row: span 2; font: italic 500 22px/1.3 var(--serif); color: var(--apricot-soft); }
+.campuses > li { padding: 32px 40px 32px 0; border-bottom: 1px solid #ffffff1f; display: grid; grid-template-columns: 3em 1fr; column-gap: 16px; counter-increment: campus; }
+.campuses > li:nth-child(even) { padding-left: 40px; padding-right: 0; border-left: 1px solid #ffffff1f; }
+.campuses > li::before { content: counter(campus, upper-roman) "."; grid-row: span 2; font: italic 500 22px/1.3 var(--serif); color: var(--apricot-soft); }
 .campuses h3 { font: 500 28px/1.2 var(--serif); }
 .campuses p { margin-top: 8px; font-size: 14.5px; color: #a3a3c8; }
+.centre-names { grid-column: 2; list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.centre-names li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-top: 8px; border-top: 1px solid #ffffff14; font-size: 14.5px; color: #d8d8ee; }
+.directions { flex: none; font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--apricot-soft); text-decoration: none; border-bottom: 1px solid #f4b48a66; padding-bottom: 2px; }
+.directions::after { content: " ↗"; }
+.directions:hover { color: #fff; border-color: #fff; }
 
 /* Joining */
 .steps { list-style: none; margin: 0 0 44px; padding: 0; counter-reset: none; }
@@ -198,7 +203,7 @@ p { margin: 0; }
   .facts li, .week li { grid-template-columns: 1fr; gap: 6px; }
   .day { padding-top: 0; }
   .campuses { grid-template-columns: 1fr; }
-  .campuses li, .campuses li:nth-child(even) { padding: 26px 0; border-left: 0; }
+  .campuses > li, .campuses > li:nth-child(even) { padding: 26px 0; border-left: 0; }
   .creed li, .creed li + li { grid-template-columns: 1fr; }
   .creed-letter { grid-row: auto; font-size: 80px; margin-bottom: 16px; }
   .foot-grid { grid-template-columns: 1fr; }

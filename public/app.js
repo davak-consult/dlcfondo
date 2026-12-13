@@ -608,7 +608,7 @@ function renderCentresView() {
     const total = list.reduce((sum, c) => sum + statFor(c.id).total, 0);
     const cards = list.map((c, i) => {
       const s = statFor(c.id), pastors = centreAdmin?.centres.find((x) => x.id === c.id)?.pastors;
-      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${manage ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">Rename</button><button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button></span>` : ""}</div></div>`;
+      return `<div class="centre-detail-card"><div class="centre-card-icon tone-${i % 3}">▤</div><span class="centre-card-count">${plural(s.total, "member")}</span><h2>${esc(c.name)}</h2><p>${c.institutionKind === "corpers" ? plural(s.corps || 0, "corps member") : `${plural(s.total - s.staff - (s.corps || 0), "student")}, ${fmt(s.staff)} staff`}${pastors !== undefined ? ` · ${pastors ? plural(pastors, "pastor") : "no pastor yet"}` : ""}</p><div class="centre-card-bottom"><button class="text-link" data-centre="${c.id}"><i class="centre-dot ${dotFor(c)}"></i>View members ›</button>${c.mapUrl ? `<a class="text-link" href="${esc(c.mapUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>` : ""}${manage ? `<span class="centre-card-actions"><button class="text-link" data-centre-action="rename" data-id="${c.id}">Edit</button><button class="text-link danger-link" data-centre-action="remove" data-id="${c.id}">Remove</button></span>` : ""}</div></div>`;
     }).join("");
     return `<section class="institution-group"><header class="institution-head"><div><div class="panel-kicker">${esc(inst.shortName)}</div><h2>${esc(inst.name)}</h2><p>${plural(list.length, "fellowship centre")} · ${plural(total, "member")}</p></div>${manage ? `<button class="button button-secondary" data-add-centre="${inst.id}">＋ Add centre</button>` : ""}</header><div class="centre-cards">${cards || `<p class="institution-empty">No fellowship centres yet.</p>`}</div></section>`;
   }).join("");
@@ -617,14 +617,15 @@ function renderCentresView() {
 function openCentreForm({institutionId, centre = null}) {
   editingCentre = centre;
   const form = $("#centreForm"); form.reset();
-  $("#centreFormKicker").textContent = centre ? "RENAME FELLOWSHIP CENTRE" : "NEW FELLOWSHIP CENTRE";
+  $("#centreFormKicker").textContent = centre ? "EDIT FELLOWSHIP CENTRE" : "NEW FELLOWSHIP CENTRE";
   $("#centreFormTitle").textContent = centre ? centre.name : "Add a fellowship centre";
-  $("#centreSave").textContent = centre ? "Save name" : "Add centre";
+  $("#centreSave").textContent = centre ? "Save changes" : "Add centre";
   $("#c-institutionId").innerHTML = (centreAdmin?.institutions || []).map((i) => `<option value="${i.id}">${esc(i.name)}</option>`).join("");
   form.elements.institutionId.value = centre?.institutionId || institutionId;
   form.elements.institutionId.disabled = !!centre;
   form.elements.name.value = centre?.name || "";
-  ["institutionId", "name"].forEach((k) => setError(`#ce-${k}`, ""));
+  form.elements.mapUrl.value = centre?.mapUrl || "";
+  ["institutionId", "name", "mapUrl"].forEach((k) => setError(`#ce-${k}`, ""));
   $("#centreFormError").hidden = true;
   closeModals(true);
   $("#centreBackdrop").hidden = false;
@@ -633,13 +634,13 @@ function openCentreForm({institutionId, centre = null}) {
 const saveCentre = guard(async (event) => {
   event.preventDefault();
   const form = $("#centreForm");
-  const body = {name: form.elements.name.value.trim(), institutionId: Number(form.elements.institutionId.value)};
-  ["institutionId", "name"].forEach((k) => setError(`#ce-${k}`, ""));
+  const body = {name: form.elements.name.value.trim(), mapUrl: form.elements.mapUrl.value.trim(), institutionId: Number(form.elements.institutionId.value)};
+  ["institutionId", "name", "mapUrl"].forEach((k) => setError(`#ce-${k}`, ""));
   try {
-    const {centre} = editingCentre ? await api(`/api/centres/${editingCentre.id}`, {method: "PATCH", body: {name: body.name}}) : await api("/api/centres", {method: "POST", body});
+    const {centre} = editingCentre ? await api(`/api/centres/${editingCentre.id}`, {method: "PATCH", body: {name: body.name, mapUrl: body.mapUrl}}) : await api("/api/centres", {method: "POST", body});
     closeModals(true);
     await Promise.all([loadCentres(), loadStats()]);
-    toast(editingCentre ? `Renamed to ${centre.name}.` : `${centre.name} was added. You can now assign a campus pastor to it under Users.`);
+    toast(editingCentre ? `${centre.name} was updated.` : `${centre.name} was added. You can now assign a campus pastor to it under Users.`);
   } catch (error) {
     if (error.data?.errors) Object.entries(error.data.errors).forEach(([k, v]) => setError(`#ce-${k}`, v));
     $("#centreFormError").textContent = error.message; $("#centreFormError").hidden = false;

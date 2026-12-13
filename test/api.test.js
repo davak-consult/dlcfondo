@@ -291,6 +291,27 @@ describe("fellowship centres", () => {
     assert.equal((await h.lastAudit()).action, "centre.delete");
     assert.ok(!(await admin.get("/api/centres")).body.centres.some((c) => c.id === centre.id));
   });
+  test("a centre can have a Google Maps location, shown publicly as directions", async () => {
+    const link = "https://maps.app.goo.gl/7MtV2N8UwVomzgkK9";
+    const res = await admin.patch(`/api/centres/${roadCentre.id}`).send({ mapUrl: link });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.centre.mapUrl, link);
+    assert.equal(res.body.centre.name, "FUTA Road", "the name is kept when only the location is sent");
+    const entry = await h.lastAudit();
+    assert.deepEqual([entry.details.mapFrom, entry.details.mapTo], ["", link]);
+    const { body } = await h.client().get("/api/public/centres");
+    assert.equal(body.maps["Adeyemi Federal University of Education"]["FUTA Road"], link);
+    for (const bad of ["http://maps.app.goo.gl/x", "https://evil.example/maps", "https://goo.gl/other", "https://www.google.com/search?q=x", "javascript:alert(1)"]) {
+      const refused = await admin.patch(`/api/centres/${roadCentre.id}`).send({ mapUrl: bad });
+      assert.equal(refused.status, 400, bad);
+      assert.ok(refused.body.errors.mapUrl, bad);
+    }
+    for (const good of ["https://www.google.com/maps/place/Ondo", "https://maps.google.com/?q=7.09,4.83", "https://maps.app.goo.gl/m94qhq7yGo2iB7er7?g_st=aw"]) {
+      assert.equal((await admin.patch(`/api/centres/${roadCentre.id}`).send({ mapUrl: good })).status, 200, good);
+    }
+    assert.equal((await admin.patch(`/api/centres/${roadCentre.id}`).send({ mapUrl: "" })).body.centre.mapUrl, "");
+    assert.ok(!(await h.client().get("/api/public/centres")).body.maps["Adeyemi Federal University of Education"]);
+  });
   test("pastors can't manage centres", async () => {
     assert.equal((await roadPastor.get("/api/centres")).status, 403);
     assert.equal((await adeyemiPastor.post("/api/centres").send({ institutionId: 1, name: "Mine" })).status, 403);
