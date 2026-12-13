@@ -1,0 +1,7 @@
+# DLCF Ondo Region
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+
+Sitemap: https://dlcfondo.org.ng/sitemap.xml

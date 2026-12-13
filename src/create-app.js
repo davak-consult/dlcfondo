@@ -46,7 +46,7 @@ function createApp() {
   });
 
   const api = express.Router();
-  api.use((req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
+  api.use((req, res, next) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" }); next(); });
   api.use(auth.csrfGuard);
   api.use(auth.loadSession);
   api.use(requestLogger);
@@ -65,9 +65,16 @@ function createApp() {
   // Pages are never cached, and the scripts and styles they link to carry a fingerprint of their contents
   // (e.g. app.js?v=3f9a…), so after an update browsers always get matching files, never an old mix.
   const sendPage = (file) => (req, res) => res.set("Cache-Control", "no-cache").type("html").send(pages[file]);
-  app.get(["/", "/home.html"], sendPage("home.html"));
-  app.get(["/dashboard", "/index.html"], sendPage("index.html"));
-  app.get(["/register", "/register.html"], sendPage("register.html"));
+  // One address per page, so search engines don't split a page's ranking across duplicates.
+  const moved = (to) => (req, res) => res.redirect(301, to + (req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : ""));
+  app.get("/home.html", moved("/"));
+  app.get("/register.html", moved("/register"));
+  app.get("/index.html", moved("/dashboard"));
+  app.get("/", sendPage("home.html"));
+  app.get("/register", sendPage("register.html"));
+  // The dashboard and the API are private: keep them out of search results.
+  app.use("/dashboard", (req, res, next) => { res.set("X-Robots-Tag", "noindex, nofollow"); next(); });
+  app.get("/dashboard", sendPage("index.html"));
   app.use(express.static(PUBLIC, {
     index: false,
     setHeaders: (res) => res.set("Cache-Control", res.req.query.v ? "public, max-age=31536000, immutable" : "public, max-age=3600")

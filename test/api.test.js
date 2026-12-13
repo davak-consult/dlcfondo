@@ -491,6 +491,33 @@ describe("public registration and approval", () => {
       assert.match(asset.headers["cache-control"], /immutable/);
     }
   });
+  test("public pages are ready for search engines and link previews; private ones are kept out", async () => {
+    const app = h.request(h.app);
+    for (const [path, canonical] of [["/", "https://dlcfondo.org.ng/"], ["/register", "https://dlcfondo.org.ng/register"]]) {
+      const page = (await app.get(path)).text;
+      assert.match(page, new RegExp(`<link rel="canonical" href="${canonical}">`), path);
+      assert.match(page, /<meta property="og:image" content="https:\/\/dlcfondo\.org\.ng\/images\/share\.jpg">/, path);
+      assert.match(page, /<meta name="twitter:card" content="summary_large_image">/, path);
+      assert.doesNotMatch(page, /noindex/, path);
+    }
+    const home = (await app.get("/")).text;
+    const data = JSON.parse(home.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1]);
+    assert.equal(data["@graph"].find((n) => n["@type"] === "Organization").name, "Deeper Life Campus Fellowship, Ondo Region");
+    const dashboard = await app.get("/dashboard");
+    assert.equal(dashboard.headers["x-robots-tag"], "noindex, nofollow");
+    assert.match(dashboard.text, /<meta name="robots" content="noindex, nofollow">/);
+    assert.equal((await app.get("/api/public/centres")).headers["x-robots-tag"], "noindex, nofollow");
+    for (const [from, to] of [["/home.html", "/"], ["/register.html", "/register"], ["/index.html?x=1", "/dashboard?x=1"]]) {
+      const res = await app.get(from);
+      assert.equal(res.status, 301, from);
+      assert.equal(res.headers.location, to);
+    }
+    const robots = await app.get("/robots.txt");
+    assert.match(robots.text, /Disallow: \/dashboard/);
+    assert.match(robots.text, /Sitemap: https:\/\/dlcfondo\.org\.ng\/sitemap\.xml/);
+    assert.match((await app.get("/sitemap.xml")).text, /<loc>https:\/\/dlcfondo\.org\.ng\/register<\/loc>/);
+    for (const file of ["/images/share.jpg", "/favicon.ico", "/images/apple-touch-icon.png", "/site.webmanifest"]) assert.equal((await app.get(file)).status, 200, file);
+  });
   test("a registration is saved as pending, ignoring staff-only fields", async () => {
     const res = await visitor().post("/api/public/register").send(registration({ status: "Active", notes: "let me in" }));
     assert.equal(res.status, 201);
