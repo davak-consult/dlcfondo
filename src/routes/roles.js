@@ -2,6 +2,7 @@
 // only the super admin can create, change or remove them. The super admin role itself is fixed.
 const express = require("express");
 const { tx } = require("../db");
+const { centres } = require("../members");
 const audit = require("../audit");
 const { requirePermission } = require("../auth");
 const { listRoles, getRole } = require("../roles");
@@ -22,7 +23,7 @@ router.get("/", async (req, res) => {
 
 router.use(requirePermission("roles.manage"));
 
-function validate(body, roles, current = null) {
+function validate(body, roles, known, current = null) {
   const errors = {};
   const label = String(body?.label || "").trim().replace(/\s+/g, " ");
   if (label.length < 2 || label.length > 80) errors.label = "Give the role a name (2–80 characters).";
@@ -34,15 +35,33 @@ function validate(body, roles, current = null) {
     permissions: GRANTABLE.filter((p) => pick(body?.permissions, GRANTABLE).includes(p)),
     hiddenFields: HIDEABLE.filter((k) => pick(body?.hiddenFields, HIDEABLE).includes(k))
   };
+  // Centres the role names itself. A role covering every centre needs none.
+  const ids = Array.isArray(body?.centreIds) ? [...new Set(body.centreIds.map(Number))].sort((a, b) => a - b) : [];
+  if (ids.some((id) => !known.some((c) => c.id === id))) errors.centreIds = "Choose centres from the list.";
+  data.centreIds = data.regional ? [] : ids;
   return { data, errors };
 }
-const save = (client, code, data) => client.query(
-  "UPDATE roles SET label = $1, description = $2, regional = $3, female_only = $4, permissions = $5, hidden_fields = $6, updated_at = NOW(3) WHERE code = $7",
-  [data.label, data.description, data.regional, data.femaleOnly, JSON.stringify(data.permissions), JSON.stringify(data.hiddenFields), code]);
+async function save(client, code, data) {
+  await client.query(
+    "UPDATE roles SET label = $1, description = $2, regional = $3, female_only = $4, permissions = $5, hidden_fields = $6, updated_at = NOW(3) WHERE code = $7",
+    [data.label, data.description, data.regional, data.femaleOnly, JSON.stringify(data.permissions), JSON.stringify(data.hiddenFields), code]);
+  await client.query("DELETE FROM role_centres WHERE role_code = $1", [code]);
+  for (const id of data.centreIds) await client.query("INSERT INTO role_centres (role_code, centre_id) VALUES ($1, $2)", [code, id]);
+  // Every account with a role that names its centres looks after exactly those centres.
+  if (data.centreIds.length) {
+    const { rows } = await client.query("SELECT id FROM users WHERE role = $1", [code]);
+    for (const { id } of rows) {
+      await client.query("DELETE FROM user_centres WHERE user_id = $1", [id]);
+      for (const centreId of data.centreIds) await client.query("INSERT INTO user_centres (user_id, centre_id) VALUES ($1, $2)", [id, centreId]);
+    }
+  }
+}
+const centreNames = (ids, list) => ids.map((id) => list.find((c) => c.id === id)?.name || `centre ${id}`).join(", ");
+const scopeText = (role, list) => role.regional ? "Every centre" : role.centreIds.length ? centreNames(role.centreIds, list) : "Selected centres for each account";
 
 router.post("/", async (req, res) => {
-  const roles = await listRoles();
-  const { data, errors } = validate(req.body, roles);
+  const [roles, known] = await Promise.all([listRoles(), centres()]);
+  const { data, errors } = validate(req.body, roles, known);
   if (Object.keys(errors).length) return res.status(400).json({ error: "Some details need attention.", errors });
   let code = slug(data.label);
   for (let n = 2; roles.some((r) => r.code === code); n++) code = `${slug(data.label).slice(0, 32)}_${n}`;
@@ -50,7 +69,7 @@ router.post("/", async (req, res) => {
     await client.query("INSERT INTO roles (code, label, permissions, hidden_fields) VALUES ($1, $2, '[]', '[]')", [code, data.label]);
     await save(client, code, data);
     await audit.record(client, audit.contextFrom(req), "role.create", { target: target({ code, label: data.label }), details: {
-      scope: data.regional ? "Every centre" : "Selected centres", members: data.femaleOnly ? "Female members only" : "All members",
+      scope: scopeText(data, known), members: data.femaleOnly ? "Female members only" : "All members",
       permissions: data.permissions.map(permissionLabel), hidden: data.hiddenFields.map(fieldLabel)
     } });
   });
@@ -58,14 +77,14 @@ router.post("/", async (req, res) => {
 });
 
 router.patch("/:code", async (req, res) => {
-  const roles = await listRoles();
+  const [roles, known] = await Promise.all([listRoles(), centres()]);
   const before = roles.find((r) => r.code === req.params.code);
   if (!before) return res.status(404).json({ error: "Role not found." });
   if (before.system) return res.status(400).json({ error: "The super admin role always has full access and can’t be changed." });
-  const { data, errors } = validate(req.body, roles, before);
+  const { data, errors } = validate(req.body, roles, known, before);
   if (Object.keys(errors).length) return res.status(400).json({ error: "Some details need attention.", errors });
   const result = await tx(async (client) => {
-    if (!data.regional && before.regional) {
+    if (!data.regional && before.regional && !data.centreIds.length) {
       const { rows: [{ n }] } = await client.query("SELECT count(*) AS n FROM users u WHERE u.role = $1 AND NOT EXISTS (SELECT 1 FROM user_centres uc WHERE uc.user_id = u.id)", [before.code]);
       if (n) { res.status(409).json({ error: `${n} account${n === 1 ? " with this role has" : "s with this role have"} no fellowship centre. Give ${n === 1 ? "it" : "them"} centres under Users before limiting this role to selected centres.` }); return null; }
     }
@@ -73,7 +92,7 @@ router.patch("/:code", async (req, res) => {
     const list = (items, label) => items.join(", ") || `No ${label}`;
     const changes = [
       ["Name", before.label, data.label], ["Description", before.description, data.description],
-      ["Centres", before.regional ? "Every centre" : "Selected centres", data.regional ? "Every centre" : "Selected centres"],
+      ["Centres", scopeText(before, known), scopeText(data, known)],
       ["Members", before.femaleOnly ? "Female members only" : "All members", data.femaleOnly ? "Female members only" : "All members"],
       ["Permissions", list(before.permissions.map(permissionLabel), "permissions"), list(data.permissions.map(permissionLabel), "permissions")],
       ["Hidden details", list(before.hiddenFields.map(fieldLabel), "hidden details"), list(data.hiddenFields.map(fieldLabel), "hidden details")]

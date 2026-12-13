@@ -674,6 +674,35 @@ describe("roles and access", () => {
     const res = await superAdmin.patch("/api/roles/regional_sister").send({ label: "Regional sisters’ coordinator", regional: false, femaleOnly: true, permissions: [] });
     assert.equal(res.status, 409);
   });
+
+  test("a role can name its centres, and every account with it looks after exactly those", async () => {
+    const created = await superAdmin.post("/api/roles").send({ label: "Area coordinator", regional: false, permissions: ["members.add"], centreIds: [2, 1, 2] });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const code = created.body.role.code;
+    assert.deepEqual(created.body.role.centreIds, [1, 2]);
+    assert.equal((await superAdmin.post("/api/roles").send({ label: "Nowhere", regional: false, centreIds: [9999] })).status, 400);
+
+    // Centres ticked for the person are ignored: the role decides.
+    const user = await superAdmin.post("/api/users").send({ fullName: "Gen Coord", email: "gencoord@dlcf.test", role: code, centreIds: [] });
+    assert.equal(user.status, 201, JSON.stringify(user.body));
+    assert.deepEqual(user.body.user.centreIds, [1, 2]);
+
+    // Changing the role's centres moves everyone with it.
+    assert.equal((await superAdmin.patch(`/api/roles/${code}`).send({ label: "Area coordinator", regional: false, permissions: ["members.add"], centreIds: [1] })).status, 200);
+    const listed = (await superAdmin.get("/api/users")).body.items.find((u) => u.email === "gencoord@dlcf.test");
+    assert.deepEqual(listed.centreIds, [1]);
+    const { rows } = await h.pool.query("SELECT centre_id FROM user_centres WHERE user_id = $1", [listed.id]);
+    assert.deepEqual(rows.map((r) => r.centre_id), [1]);
+
+    // Someone who looks after one centre can't hand out a role reaching further.
+    await superAdmin.patch(`/api/roles/${code}`).send({ label: "Area coordinator", regional: false, permissions: ["members.add"], centreIds: [1, 2] });
+    const local = await superAdmin.post("/api/roles").send({ label: "Local user manager", regional: false, permissions: ["users.manage", "members.add"] });
+    await h.createUser({ email: "onecentre@dlcf.test", role: local.body.role.code, centreIds: [1] });
+    const manager = await h.signedIn("onecentre@dlcf.test");
+    const refused = await manager.post("/api/users").send({ fullName: "Too Far", email: "toofar@dlcf.test", role: code, centreIds: [1] });
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+    assert.match(refused.body.error, /don’t look after/);
+  });
 });
 
 describe("audit log", () => {

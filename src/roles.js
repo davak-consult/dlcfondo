@@ -16,9 +16,13 @@ function toAccess(row, prefix = "") {
 // Columns to add to a users query (with "JOIN roles r ON r.code = u.role") so toUser can build user.access.
 const ROLE_COLUMNS = "r.label AS role_label, r.description AS role_description, r.regional AS role_regional, r.female_only AS role_female_only, r.permissions AS role_permissions, r.hidden_fields AS role_hidden_fields, r.is_system AS role_is_system";
 
+// Each role with its account count and, for roles that name their own centres, those centre ids.
 async function listRoles(run = query) {
-  const { rows } = await run(`SELECT r.*, (SELECT count(*) FROM users u WHERE u.role = r.code) AS users FROM roles r ORDER BY r.is_system DESC, r.regional DESC, r.label`);
-  return rows.map((row) => ({ ...toAccess(row), users: Number(row.users) }));
+  const [{ rows }, { rows: links }] = await Promise.all([
+    run(`SELECT r.*, (SELECT count(*) FROM users u WHERE u.role = r.code) AS users FROM roles r ORDER BY r.is_system DESC, r.regional DESC, r.label`),
+    run("SELECT role_code, centre_id FROM role_centres ORDER BY centre_id")
+  ]);
+  return rows.map((row) => ({ ...toAccess(row), users: Number(row.users), centreIds: links.filter((l) => l.role_code === row.code).map((l) => l.centre_id) }));
 }
 const getRole = async (code, run = query) => (await listRoles(run)).find((r) => r.code === code) || null;
 

@@ -49,7 +49,11 @@ async function validate(req, roles, { partial = false } = {}) {
   if (body.isActive !== undefined) data.isActive = body.isActive === true;
   return { data, errors };
 }
-const failed = (res, errors) => res.status(400).json({ error: errors.role === CANT_GIVE ? CANT_GIVE : "Some details need attention.", errors });
+// A role that names its own centres decides the centres of every account given it.
+const roleCentres = (role) => role && !role.regional && role.centreIds?.length ? role.centreIds : null;
+const OUTSIDE = "This role covers centres you don’t look after, so you can’t give it out.";
+const outsideOwn = (req, ids) => !roleOf(req.user).regional && ids.some((id) => !req.user.centreIds.includes(id));
+const failed = (res, errors) => res.status(400).json({ error: [CANT_GIVE, OUTSIDE].includes(errors.role) ? errors.role : "Some details need attention.", errors });
 
 // Accounts this user may change: ones whose role they could give out themselves (so nobody can demote, lock out
 // or reset the password of someone with more access), and, unless they cover every centre, only accounts within
@@ -69,6 +73,11 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const roles = await listRoles();
   const { data, errors } = await validate(req, roles);
+  if (roleCentres(data.role)) {
+    data.centreIds = roleCentres(data.role);
+    delete errors.centreIds;
+    if (outsideOwn(req, data.centreIds)) errors.role = OUTSIDE;
+  }
   if (data.role && needsCentre(data.role) && !data.centreIds.length && !errors.centreIds) errors.centreIds = CENTRE_NEEDED;
   if (data.role && !needsCentre(data.role)) data.centreIds = [];
   if (Object.keys(errors).length) return failed(res, errors);
@@ -100,7 +109,8 @@ router.patch("/:id", async (req, res) => {
     const beforeIds = (await centreMap(client.query.bind(client), before.id)).get(before.id) || [];
     if (!manageable(req, before, roles, beforeIds)) { res.status(403).json({ error: NOT_YOURS, code: "FORBIDDEN" }); return null; }
     const role = data.role || roles.find((r) => r.code === before.role);
-    const centreIds = !needsCentre(role) ? [] : (data.centreIds ?? beforeIds);
+    const centreIds = !needsCentre(role) ? [] : roleCentres(role) || (data.centreIds ?? beforeIds);
+    if (data.role && roleCentres(role) && outsideOwn(req, centreIds)) { res.status(400).json({ error: OUTSIDE, errors: { role: OUTSIDE } }); return null; }
     if (needsCentre(role) && !centreIds.length) { res.status(400).json({ error: CENTRE_NEEDED, errors: { centreIds: CENTRE_NEEDED } }); return null; }
     if (before.id === req.user.id && (role.code !== before.role || data.isActive === false)) { res.status(400).json({ error: "You can’t change your own role or deactivate yourself. Ask another administrator." }); return null; }
     const isActive = data.isActive ?? !!before.is_active;

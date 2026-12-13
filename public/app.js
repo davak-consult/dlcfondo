@@ -683,16 +683,20 @@ function renderUsers() {
   $("#usersNoMatch").hidden = found.length > 0;
   renderPager($("#usersPager"), {page: state.userPage, total: found.length, noun: found.length === 1 ? "account" : "accounts", onPage: (n) => { state.userPage = n; renderUsers(); scrollToList("#usersView"); }});
 }
+// Centres grouped by institution, as tick boxes. Someone who doesn't cover every centre can only give out their own.
+function centreChecks(selected = []) {
+  const groups = [];
+  allowedCentres().forEach((c) => { let g = groups.find((x) => x.name === c.institution); if (!g) groups.push(g = {name: c.institution, centres: []}); g.centres.push(c); });
+  return groups.map((g) => `<div class="centre-picker-group"><h4>${esc(g.name)}</h4><div class="check-grid">${g.centres.map((c) => `<label class="check"><input type="checkbox" name="centreIds" value="${c.id}"${selected.includes(c.id) ? " checked" : ""}><span>${esc(c.name)}</span></label>`).join("")}</div></div>`).join("");
+}
+const centreNames = (ids) => ids.map((id) => state.centres.find((c) => c.id === id)?.name).filter(Boolean).join(", ");
 function openUserForm(user = null) {
   editingUser = user;
   const form = $("#userForm"); form.reset();
   $("#userFormKicker").textContent = user ? "EDIT USER" : "NEW USER";
   $("#userFormTitle").textContent = user ? user.fullName : "Add a user";
   $("#userSave").textContent = user ? "Save changes" : "Create account";
-  // Centres grouped by institution, as tick boxes. Someone who doesn't cover every centre can only give out their own.
-  const groups = [];
-  allowedCentres().forEach((c) => { let g = groups.find((x) => x.name === c.institution); if (!g) groups.push(g = {name: c.institution, centres: []}); g.centres.push(c); });
-  $("#u-centres").innerHTML = groups.map((g) => `<div class="centre-picker-group"><h4>${esc(g.name)}</h4><div class="check-grid">${g.centres.map((c) => `<label class="check"><input type="checkbox" name="centreIds" value="${c.id}"${user?.centreIds.includes(c.id) ? " checked" : ""}><span>${esc(c.name)}</span></label>`).join("")}</div></div>`).join("");
+  $("#u-centres").innerHTML = centreChecks(user?.centreIds || []);
   if (!user && allowedCentres().length === 1) $('#u-centres [name="centreIds"]').checked = true;
   // Only roles this user may give out (never more access than their own).
   const offered = roles.filter((r) => r.assignable || r.code === user?.role);
@@ -711,14 +715,15 @@ function openUserForm(user = null) {
 const roleByCode = (code) => roles.find((r) => r.code === code);
 function updateUserRole() {
   const role = roleByCode($("#userForm").elements.role.value);
-  $('[data-field="centreIds"]').hidden = !R.needsCentre(role);
-  $("#roleHelp").textContent = role ? [role.description, role.hiddenFields.length ? `Can’t see: ${role.hiddenFields.map(fieldName).join(", ")}.` : ""].filter(Boolean).join(" ") : "";
+  const fixed = role?.centreIds?.length && R.needsCentre(role);   // the role names its own centres
+  $('[data-field="centreIds"]').hidden = !R.needsCentre(role) || !!fixed;
+  $("#roleHelp").textContent = role ? [role.description, fixed ? `Looks after: ${centreNames(role.centreIds)} (set by the role).` : "", role.hiddenFields.length ? `Can’t see: ${role.hiddenFields.map(fieldName).join(", ")}.` : ""].filter(Boolean).join(" ") : "";
 }
 const saveUser = guard(async (event) => {
   event.preventDefault();
   const form = $("#userForm");
   const chosenCentres = [...form.querySelectorAll('[name="centreIds"]:checked')].map((input) => Number(input.value));
-  const body = {fullName: form.elements.fullName.value.trim(), role: form.elements.role.value, centreIds: R.needsCentre(roleByCode(form.elements.role.value)) ? chosenCentres : []};
+  const body = {fullName: form.elements.fullName.value.trim(), role: form.elements.role.value, centreIds: R.needsCentre(roleByCode(form.elements.role.value)) && !roleByCode(form.elements.role.value)?.centreIds?.length ? chosenCentres : []};
   if (!editingUser) body.email = form.elements.email.value.trim();
   ["fullName", "email", "role", "centreIds"].forEach((k) => setError(`#ue-${k}`, ""));
   try {
@@ -769,7 +774,7 @@ function renderRoles() {
   const permissionName = (key) => R.PERMISSIONS.find((p) => p.key === key)?.label || key;
   $("#roleList").innerHTML = roles.map((r) => {
     const perms = r.system ? ["Everything, including defining roles"] : r.permissions.map(permissionName);
-    const scope = `${r.regional ? "Every centre" : "Selected centres for each account"}${r.femaleOnly ? " · female members only" : ""}`;
+    const scope = `${r.regional ? "Every centre" : r.centreIds?.length ? centreNames(r.centreIds) : "Selected centres for each account"}${r.femaleOnly ? " · female members only" : ""}`;
     const hidden = r.hiddenFields.length ? `<p class="role-hidden"><strong>Can’t see:</strong> ${esc(r.hiddenFields.map(fieldName).join(", "))}</p>` : `<p class="role-hidden role-hidden-none">Sees every member detail</p>`;
     return `<article class="role-card${r.system ? " role-card-system" : ""}" data-role="${esc(r.code)}"><header><div><h3>${esc(r.label)}${r.system ? ` <span class="role-tag">Fixed</span>` : ""}</h3><p>${esc(r.description || "")}</p></div><span class="role-count">${plural(r.users, "account")}</span></header><p class="role-scope">${esc(scope)}</p><ul class="role-perms">${perms.length ? perms.map((p) => `<li>${esc(p)}</li>`).join("") : `<li class="role-perm-none">View members only</li>`}</ul>${hidden}${r.system ? "" : `<footer><button class="text-link" data-role-action="edit">Edit role</button></footer>`}</article>`;
   }).join("");
@@ -789,12 +794,18 @@ function openRoleForm(role = null) {
   form.elements.label.value = role?.label || "";
   form.elements.description.value = role?.description || "";
   form.querySelector(`[name="regional"][value="${role?.regional ? "yes" : "no"}"]`).checked = true;
+  $("#roleCentres").innerHTML = centreChecks(role?.centreIds || []);
+  updateRoleScope();
   form.elements.femaleOnly.checked = !!role?.femaleOnly;
-  setError("#re-label", "");
+  ["label", "centreIds"].forEach((k) => setError(`#re-${k}`, ""));
   $("#roleFormError").hidden = true;
   closeModals(true);
   $("#roleBackdrop").hidden = false;
   form.elements.label.focus();
+}
+// The centre list only applies to roles limited to selected centres.
+function updateRoleScope() {
+  $("#roleCentresField").hidden = $("#roleForm").querySelector('[name="regional"]:checked')?.value === "yes";
 }
 const saveRole = guard(async (event) => {
   event.preventDefault();
@@ -802,14 +813,15 @@ const saveRole = guard(async (event) => {
   const checked = (name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
   const visible = checked("visibleField");
   const body = {label: form.elements.label.value.trim(), description: form.elements.description.value.trim(), regional: form.querySelector('[name="regional"]:checked')?.value === "yes", femaleOnly: form.elements.femaleOnly.checked, permissions: checked("permission"), hiddenFields: HIDEABLE.map((f) => f.key).filter((key) => !visible.includes(key))};
-  setError("#re-label", "");
+  body.centreIds = body.regional ? [] : checked("centreIds").map(Number);
+  ["label", "centreIds"].forEach((k) => setError(`#re-${k}`, ""));
   try {
     const {role} = editingRole ? await api(`/api/roles/${editingRole.code}`, {method: "PATCH", body}) : await api("/api/roles", {method: "POST", body});
     closeModals(true);
     await loadRoles();
     toast(editingRole ? `${role.label} was updated. Accounts with this role get the new access straight away.` : `${role.label} was created. Assign it to accounts under Users.`);
   } catch (error) {
-    if (error.data?.errors?.label) setError("#re-label", error.data.errors.label);
+    ["label", "centreIds"].forEach((k) => { if (error.data?.errors?.[k]) setError(`#re-${k}`, error.data.errors[k]); });
     $("#roleFormError").textContent = error.message; $("#roleFormError").hidden = false;
   }
 });
@@ -825,6 +837,7 @@ const deleteRole = guard(async () => {
 $("#addRole").addEventListener("click", () => openRoleForm());
 $("#roleList").addEventListener("click", (event) => { const button = event.target.closest("[data-role-action]"); if (button) openRoleForm(roles.find((r) => r.code === button.closest("[data-role]").dataset.role)); });
 $("#roleForm").addEventListener("submit", saveRole);
+$("#roleForm").addEventListener("change", (event) => { if (event.target.name === "regional") updateRoleScope(); });
 $("#roleDelete").addEventListener("click", deleteRole);
 $("#roleForm").addEventListener("click", (event) => {
   const button = event.target.closest("[data-fields]"); if (!button) return;
